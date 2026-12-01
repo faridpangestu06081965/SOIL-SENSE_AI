@@ -1,205 +1,218 @@
-# 🌱 SOIL-SENSE AI
+# SOIL-SENSE AI: Smart Penetrometer & Soil Compaction Predictor
 
-**Smart Penetrometer & Soil Compaction Predictor berbasis Sensor Fusi + Machine Learning**
+![Python](https://img.shields.io/badge/Python-3.10+-3776AB.svg)
+![FastAPI](https://img.shields.io/badge/FastAPI-REST%20API-009688.svg)
+![scikit-learn](https://img.shields.io/badge/scikit--learn-RandomForest-F7931E.svg)
+![ESP32](https://img.shields.io/badge/ESP32-Sensor%20Fusion-E7352C.svg)
+![Domain](https://img.shields.io/badge/Domain-Soil%20Science%20%26%20Agriculture-22C55E.svg)
+![License](https://img.shields.io/badge/License-Unspecified-lightgrey.svg)
 
-Sistem monitoring & prediksi pemadatan tanah (*soil compaction*) untuk mendukung tema
-**Lomba Esai World Soil Day 2026 — _"Tackle Soil Compaction, Boost Food Production"_ **.
-
-SOIL-SENSE AI menggabungkan **sensor fusi** (load cell, ultrasonik/ToF, kelembapan kapasitif) pada
-perangkat ESP32 dengan **model Machine Learning (RandomForest)** yang berjalan di backend FastAPI,
-lalu menyajikannya dalam **dashboard web interaktif** (grafik profil tanah, korelasi, peta spasial,
-dan riwayat pengukuran).
+A decoupled soil compaction monitoring platform built for the **World Soil Day 2026 Essay Competition** (*"Tackle Soil Compaction, Boost Food Production"*). A **FastAPI + scikit-learn** backend classifies soil compaction into three agronomic classes from sensor-fusion readings, while a single-file **Tailwind + Chart.js + Leaflet** dashboard renders the vertical soil profile, moisture–resistance correlation, spatial map, and measurement history. A **firmware** sketch for an ESP32 penetrometer (load cell, ultrasonic depth, capacitive moisture) streams live readings into the same API.
 
 ---
 
-## 📁 Struktur Proyek
+## 📌 Technical Highlights
+
+- 🔬 **Sensor Fusion on ESP32**: An **HX711 24-bit ADC** reads a **4-wire S-Type load cell (50 kg / ~490 N)** for penetration force, an **HC-SR04 ultrasonic sensor** measures penetration depth, and a **capacitive soil-moisture sensor** captures water content — all fused on a single microcontroller and POSTed as JSON to the API.
+- 🧠 **Physics-Informed ML**: A **RandomForestClassifier** (300 trees, `max_depth=14`, `class_weight="balanced"`, `random_state=42`) trained on a synthetic dataset generated from a soil-physics simulator, so the three output classes (*Gembur / Kompaksi Sedang / Kompaksi Kritis*) follow real agronomic behaviour rather than arbitrary rules.
+- 🪨 **Plow-Pan (Hardpan) Modeling**: The compacted tillage layer is modeled as a **Gaussian** peaked at **22.5 cm** over the **15–30 cm** horizon ($\sigma = 5.0$), reproducing the characteristic resistance spike agronomists sample for.
+- 💧 **Moisture & Depth Response**: `moisture_factor = 1.30 − 0.60·(m − 10)/35` (drier soil reads harder) and `depth_factor = 1 + 0.010·max(0, d − 10)` (overburden effect), clamped to a **0.3–5.0 MPa** physical envelope.
+- ⚙️ **Cone Conversion**: Penetration resistance is derived from force via the standard 1.29 cm² cone area:
+  $$P\ (\text{MPa}) = \frac{F\ (\text{N})}{129}$$
+- 🌐 **Free Open Data, No API Key**: Field context blends **Open-Meteo** (air/soil temperature, humidity, multi-depth soil moisture) with **ISRIC SoilGrids v2.0** (clay/sand/silt, bulk density, organic carbon, pH → estimated soil type), cached for 600 s and handled best-effort so a SoilGrids outage never breaks the dashboard.
+- 🧪 **Live Penetration Simulation**: `/api/simulate-probe` walks the profile from **0 → 40 cm in 5 cm steps** through the physics model, returning a full per-depth profile, the detected hardpan depth, peak resistance, and a dominant status — no physical tool required for a demo.
+- ⚙️ **100% Decoupled Architecture**: The dashboard and firmware talk to the backend purely over REST, and the FastAPI app also serves the static frontend at `/`, so the whole system runs from a single `uvicorn` process.
+
+---
+
+## 📈 Performance Characteristics
+
+RandomForest evaluation on a **200-sample held-out test set** (80/20 stratified split of the 1,000-sample synthetic dataset):
+
+| Class | Precision | Recall | F1-score | Support |
+| --- | --- | --- | --- | --- |
+| Gembur (Optimal) | 0.960 | 0.980 | 0.970 | 99 |
+| Kompaksi Sedang | 0.946 | 0.886 | 0.915 | 79 |
+| Kompaksi Kritis (Hardpan) | 0.800 | 0.909 | 0.851 | 22 |
+| **Accuracy** | — | — | **0.935** | 200 |
+| **Macro avg** | 0.902 | 0.925 | 0.912 | 200 |
+| **Weighted avg** | 0.937 | 0.935 | 0.935 | 200 |
+
+*Overall test accuracy is 93.5 %. The critical (hardpan) class has the smallest support (22 samples) yet remains the highest-stakes prediction — recall of 0.909 keeps false negatives on real hardpan low.*
+
+**Feature importance** (Gini, from the trained pipeline):
+
+| Feature | Importance |
+| --- | --- |
+| `resistensi_mpa` | 64.0 % |
+| `kedalaman_cm` | 9.6 % |
+| `jenis_tanah=Berpasir` | 8.1 % |
+| `jenis_tanah=Liat` | 8.0 % |
+| `kelembapan_persen` | 7.7 % |
+| `jenis_tanah=Lempung` | 2.7 % |
+
+Penetration resistance alone drives two-thirds of the decision — consistent with the physics, since it is the primary penetrometer signal.
+
+---
+
+## 🛠️ Usage
+
+1. Clone the repository:
+   ```bash
+   git clone https://github.com/faridpangestu06081965/SOIL-SENSE_AI.git
+   cd SOIL-SENSE_AI
+   ```
+2. Set up the backend and train the model:
+   ```bash
+   cd backend
+   python -m venv .venv
+   .\.venv\Scripts\Activate.ps1        # Windows (bash: source .venv/bin/activate)
+   pip install -r requirements.txt
+   python train_model.py               # generates soil_compaction_model.pkl + prints metrics
+   ```
+3. Start the API + dashboard:
+   ```bash
+   python -m uvicorn main:app --reload --host 0.0.0.0 --port 8000
+   ```
+   * Dashboard: `http://localhost:8000`
+   * Interactive API docs (Swagger): `http://localhost:8000/docs`
+
+   The dashboard seeds itself with **15 dummy Indonesian farm plots** and runs a **0–40 cm penetration simulation** on first load.
+
+4. *(Optional)* Flash the ESP32 firmware — open [soil_sense_esp32.ino](firmware/soil_sense_esp32.ino) in Arduino IDE, install the **HX711** (bogde) & **ArduinoJson** libraries, set `WIFI_SSID` / `WIFI_PASSWORD` / `SERVER_URL` (`http://<LAN-IP>:8000/api/predict`) / `LOADCELL_CALIBRATION`, then upload and open the Serial Monitor at **115200 baud**.
+
+---
+
+## 🧩 Models
+
+| Key | Label | Type |
+| --- | --- | --- |
+| `random_forest` | Random Forest | `RandomForestClassifier` — 300 trees, `max_depth=14`, `class_weight="balanced"` |
+
+The pipeline is `ColumnTransformer` (numeric `passthrough` + `OneHotEncoder(handle_unknown="ignore")` for `jenis_tanah`) → `RandomForestClassifier`, saved with **joblib** as `soil_compaction_model.pkl`.
+
+Output classes:
+
+| Class | Label | Colour | Agronomic Recommendation |
+| :---: | --- | --- | --- |
+| `0` | Gembur (Optimal) | `#10b981` | Pertahankan pola tanam & olah tanah minimum. |
+| `1` | Kompaksi Sedang | `#f59e0b` | Terapkan bio-tillage / cover crop berakar dalam. |
+| `2` | Kompaksi Kritis (Hardpan) | `#ef4444` | Lakukan subsoiling presisi pada kedalaman terdeteksi. |
+
+The **2.0 MPa** threshold marks critical compaction; classes 0/1/2 are separated in the physics model at **1.6 MPa** and **2.8 MPa** respectively.
+
+---
+
+## 📊 Dataset
+
+The dataset is **synthetic**, generated in [train_model.py](backend/train_model.py) from the physics simulator in [soil_physics.py](backend/soil_physics.py) — there is no external download.
+
+| Property | Value |
+| --- | --- |
+| Generator | Physics simulator (plow-pan Gaussian + moisture/depth factors) |
+| Samples | 1,000 (`random_state=42`) |
+| Features | `kedalaman_cm`, `kelembapan_persen`, `resistensi_mpa`, `jenis_tanah` |
+| Soil types | Lempung, Liat, Berpasir |
+| Classes | 3 — Gembur / Kompaksi Sedang / Kompaksi Kritis |
+| Class distribution | 494 / 394 / 112 |
+| Split | 800 train / 200 test (80/20, stratified) |
+| Value ranges | depth 0–60 cm · moisture 0–100 % · resistance 0–10 MPa |
+
+To use real data, replace `generate_dataset()` with readings loaded from CSV or the ESP32 stream, then retrain.
+
+---
+
+## 📡 API Reference
+
+Base URL: `http://127.0.0.1:8000`
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| `GET` | `/api/health` | Service status, model name, class count, history size |
+| `GET` | `/api/meta` | Class metadata, critical threshold, soil types |
+| `POST` | `/api/predict` | Predict compaction class for a single sensor reading |
+| `POST` | `/api/simulate-probe` | Simulate a penetrometer push from 0–40 cm (5 cm steps) |
+| `GET` | `/api/history` | Measurement history (seeded with 15 dummy plots) |
+| `GET` | `/api/stats` | Dashboard KPIs (mean resistance, hardpan depth, health index, dominant status) |
+| `GET` | `/api/soil-context` | Field climate + soil context from Open-Meteo & SoilGrids |
+| `GET` | `/` | Dashboard (static frontend) |
+
+### `POST /api/predict`
+
+| Field | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `kedalaman_cm` | float | required | 0–60 |
+| `kelembapan_persen` | float | required | 0–100 |
+| `resistensi_mpa` | float | required | 0–10 |
+| `jenis_tanah` | string | `Lempung` | `Lempung` / `Liat` / `Berpasir` |
+| `lat`, `lng` | float | `null` | Optional plot coordinates |
+| `sumber` | string | `manual` | `manual` / `esp32` / `simulasi` |
+
+The response contains `kelas`, `label`, `warna`, `confidence`, `penurunan_hasil_persen`, `indeks_kesehatan`, `rekomendasi`, `probabilitas`, `input`, and `timestamp`.
+
+### `POST /api/simulate-probe`
+
+| Field | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `kelembapan_persen` | float | `25.0` | 0–100 |
+| `jenis_tanah` | string | `Lempung` | Soil type |
+| `intensitas_pemadatan` | float | `1.4` | 0.0–2.5 (plow-pan strength in MPa) |
+| `lat`, `lng` | float | `null` | Optional plot coordinates |
+
+Returns `kedalaman_hardpan_cm`, `resistensi_puncak_mpa`, `rata_rata_resistensi_mpa`, `status_dominan`, `warna_dominan`, `rekomendasi`, and a `profil` array of 9 depth points (0, 5, … 40 cm).
+
+### `GET /api/soil-context`
+
+| Query param | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `lat` | float | required | −90 to 90 |
+| `lng` | float | required | −180 to 180 |
+
+Returns weather, soil temperature, multi-depth soil moisture (Open-Meteo) and texture/pH/BDOD/SOC (SoilGrids). Results are cached 600 s; if SoilGrids is down the texture block returns with `tersedia=false` rather than failing.
+
+---
+
+## 🗂️ Project Structure
 
 ```
 Soil/
-├── backend/
-│   ├── soil_physics.py              # Logika fisika tanah (dipakai bersama training & API)
-│   ├── train_model.py               # Generator dataset sintetis + pelatihan RandomForest
-│   ├── main.py                      # REST API FastAPI (+ menyajikan dashboard)
-│   ├── requirements.txt             # Dependensi Python
-│   └── soil_compaction_model.pkl    # Model hasil training (dibuat otomatis)
-├── frontend/
-│   └── index.html                   # Dashboard (Tailwind CDN + Chart.js + Leaflet.js)
+├── backend/                          # FastAPI service (Python)
+│   ├── main.py                       # REST API + dashboard mount + history seeding
+│   ├── soil_physics.py               # Shared soil-physics & class definitions
+│   ├── train_model.py                # Synthetic dataset generator + RandomForest training
+│   ├── soil_context.py               # Open-Meteo + ISRIC SoilGrids client (cached)
+│   ├── requirements.txt              # Python dependencies
+│   └── soil_compaction_model.pkl     # Trained model (joblib)
+├── frontend/                         # Dashboard (single-file, CDN)
+│   └── index.html                    # Tailwind + Chart.js + Leaflet
 ├── firmware/
-│   └── soil_sense_esp32.ino         # Firmware ESP32 (Arduino C++)
+│   └── soil_sense_esp32.ino          # ESP32 sensor-fusion firmware (Arduino C++)
+├── wiring_diagram.svg                # Schematic wiring diagram (vector)
+├── wiring_diagram.png                # Schematic wiring diagram (raster, @2×)
 └── README.md
 ```
 
 ---
 
-## ⚙️ Kelas Pemadatan Tanah
+## ⚠️ Error Handling
 
-| Kelas | Label | Rekomendasi Agronomi |
-|:---:|---|---|
-| **0** | Gembur (Optimal) | Pertahankan pola tanam & olah tanah minimum. |
-| **1** | Kompaksi Sedang | Terapkan Bio-tillage / tanaman penutup tanah berakar dalam (Cover Crop). |
-| **2** | Kompaksi Kritis (Hardpan) | Lakukan pembajakan dalam presisi (Subsoiling) pada kedalaman terdeteksi. |
+| Status | When |
+| --- | --- |
+| `422` | `jenis_tanah` is not one of `Lempung` / `Liat` / `Berpasir`, or `lat`/`lng` are out of range |
+| `200` | `/api/soil-context` succeeds but SoilGrids is down — texture returned with `tersedia=false` |
+| Startup error | `soil_compaction_model.pkl` missing → `RuntimeError` on boot (`python train_model.py` first) |
 
-**Fitur input model:** `kedalaman_cm` (5–45), `kelembapan_persen` (10–45), `resistensi_mpa` (0.3–5.0),
-`jenis_tanah` (Lempung / Liat / Berpasir).
-
-**Logika fisika tanah** yang ditanamkan pada dataset sintetis ([soil_physics.py](backend/soil_physics.py)):
-- Lapisan bajak (*plow pan / hardpan*) dimodelkan sebagai kurva Gaussian dengan puncak di **22,5 cm** (rentang 15–30 cm).
-- Kadar air memengaruhi pembacaan: tanah **kering → resistensi naik**, tanah **lembap → lebih lunak**.
-- Resistensi naik seiring bertambahnya kedalaman (efek beban/*overburden*).
+The dashboard degrades gracefully: a SoilGrids outage, an empty history, or a missing optional coordinate never breaks the page.
 
 ---
 
-## 🚀 Cara Menjalankan (Backend + Dashboard)
+## 📝 Notes
 
-> Prasyarat: **Python 3.10+**
-
-```powershell
-# 1) Masuk ke folder backend
-cd backend
-
-# 2) (Disarankan) buat virtual environment
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-
-# 3) Install dependensi
-pip install -r requirements.txt
-
-# 4) Latih model (membuat soil_compaction_model.pkl + menampilkan metrik)
-python train_model.py
-
-# 5) Jalankan server FastAPI
-python -m uvicorn main:app --host 0.0.0.0 --port 8000
-```
-
-Buka browser: **http://localhost:8000**
-
-Dashboard akan langsung terisi otomatis (15 data dummy awal di lahan pertanian Indonesia,
-grafik, dan peta), lalu menjalankan **simulasi penusukan 0–40 cm** saat halaman dibuka.
-
-Dokumentasi API interaktif (Swagger): **http://localhost:8000/docs**
-
----
-
-## 🧠 Melatih Ulang Model
-
-```powershell
-cd backend
-python train_model.py
-```
-
-Output di terminal mencakup: distribusi kelas, **akurasi uji**, *classification report*,
-*confusion matrix*, dan *feature importance*. Hasil terakhir (referensi):
-
-- Akurasi uji ≈ **93,5 %**
-- Fitur paling berpengaruh: `resistensi_mpa` (≈64 %), diikuti `kedalaman_cm` dan `jenis_tanah`.
-
-Ingin menambah data nyata? Ganti fungsi `generate_dataset()` di [train_model.py](backend/train_model.py)
-dengan pembacaan dari CSV/ESP32, lalu latih ulang.
-
----
-
-## 🔌 REST API
-
-| Method | Endpoint | Deskripsi |
-|---|---|---|
-| `GET` | `/api/health` | Status server & model. |
-| `GET` | `/api/meta` | Metadata kelas, ambang kritis, jenis tanah. |
-| `POST` | `/api/predict` | Prediksi 1 titik ukur sensor. |
-| `POST` | `/api/simulate-probe` | Simulasi penusukan penetrometer 0–40 cm (tiap 5 cm). |
-| `GET` | `/api/history` | Riwayat pengukuran (terisi 15 data dummy awal). |
-| `GET` | `/api/stats` | Ringkasan KPI (rata-rata resistensi, hardpan, indeks kesehatan, status dominan). |
-
-### Contoh `POST /api/predict`
-
-```json
-{
-  "kedalaman_cm": 25,
-  "kelembapan_persen": 28,
-  "resistensi_mpa": 3.2,
-  "jenis_tanah": "Liat",
-  "lat": -6.8117,
-  "lng": 107.6175,
-  "sumber": "manual"
-}
-```
-
-Respons (contoh):
-
-```json
-{
-  "kelas": 2,
-  "label": "Kompaksi Kritis (Hardpan)",
-  "warna": "#ef4444",
-  "confidence": 99.12,
-  "penurunan_hasil_persen": 39.2,
-  "indeks_kesehatan": 20.0,
-  "rekomendasi": "Lakukan pembajakan dalam presisi (Subsoiling) pada kedalaman terdeteksi.",
-  "probabilitas": { "Gembur (Optimal)": 0.4, "Kompaksi Sedang": 0.5, "Kompaksi Kritis (Hardpan)": 99.1 }
-}
-```
-
-### Contoh `POST /api/simulate-probe`
-
-```json
-{ "kelembapan_persen": 30, "jenis_tanah": "Liat", "intensitas_pemadatan": 2.0 }
-```
-
-Mengembalikan `profil` berisi 9 titik (0, 5, … 40 cm) beserta kelas & rekomendasinya,
-plus ringkasan `kedalaman_hardpan_cm`, `resistensi_puncak_mpa`, dan `status_dominan`.
-
----
-
-## 📡 Menghubungkan Perangkat ESP32
-
-1. **Rakit rangkaian** sesuai catatan wiring di bagian atas
-   [soil_sense_esp32.ino](firmware/soil_sense_esp32.ino):
-   - Load Cell + HX711 → GPIO 32 (DOUT) & 33 (SCK)
-   - HC-SR04 → GPIO 5 (TRIG) & 18 (ECHO)
-   - Kelembapan kapasitif → GPIO 34 (ADC)
-2. **Install library** di Arduino IDE: `HX711 Arduino Library` (bogde) & `ArduinoJson`.
-3. **Sesuaikan konfigurasi** di bagian atas firmware:
-   - `WIFI_SSID` / `WIFI_PASSWORD`
-   - `SERVER_URL` → `http://<IP-LAN-komputer>:8000/api/predict`
-     (cari IP dengan `ipconfig`; pastikan ESP32 & komputer berada di jaringan Wi-Fi yang sama)
-   - `LOADCELL_CALIBRATION` (hasil kalibrasi load cell)
-4. **Upload** ke ESP32 dan buka **Serial Monitor (115200 baud)**.
-5. Saat penetrometer menusuk tanah (kedalaman > 1 cm), ESP32 otomatis mengirim JSON ke
-   `/api/predict` dan titik baru langsung muncul di dashboard.
-
-> **Konversi resistensi:** luas kerucut 1,29 cm² → `P(MPa) = F(Newton) / 129`.
-
----
-
-## 🖥️ Fitur Dashboard
-
-- **4 Kartu KPI**: Rata-rata Resistensi (MPa), Kedalaman Hardpan (cm), Indeks Kesehatan Tanah (%), Status Lahan Dominan.
-- **Simulator Sensor**: slider kedalaman, kelembapan, resistensi + dropdown jenis tanah → tombol **"Analisis dengan AI"**.
-- **Simulasi Penusukan (0–40 cm)**: animasi profil tanah secara bertahap (real-time).
-- **Grafik 1** — Profil Vertikal Pemadatan Tanah (resisteansi vs kedalaman terbalik, garis batas kritis 2,0 MPa).
-- **Grafik 2** — Korelasi Kelembapan vs Resistensi Penetrasi (scatter per kelas).
-- **Peta Spasial** (Leaflet.js) — marker berwarna hijau/kuning/merah sesuai tingkat kompaksi + popup detail.
-- **Tabel Riwayat** dengan tombol **Export CSV**.
-
-**Tips:** klik pada peta untuk memilih titik koordinat lahan sebelum menekan "Analisis dengan AI".
-
----
-
-## 🛠️ Troubleshooting
-
-| Masalah | Solusi |
-|---|---|
-| `Model 'soil_compaction_model.pkl' tidak ditemukan` | Jalankan dulu `python train_model.py`. |
-| Dashboard kosong / "Server Offline" | Pastikan server `uvicorn` berjalan dan dibuka via `http://localhost:8000`. |
-| ESP32 gagal kirim data | Cek `SERVER_URL` (IP LAN benar), Wi-Fi 2,4 GHz, dan firewall komputer. |
-| Nilai resistensi tidak wajar | Lakukan kalibrasi ulang `LOADCELL_CALIBRATION`. |
-
----
-
-## ⚠️ Disclaimer
-
-Dataset yang digunakan adalah **data sintetis** yang dibangkitkan dari model fisika tanah untuk
-keperluan demonstrasi/kompetisi. Hasil prediksi pada lahan sesungguhnya memerlukan **kalibrasi
-perangkat** dan **validasi data lapangan**.
+- **Synthetic data disclaimer**: The training dataset and the initial 15-plot history are **generated from a physics model** for demonstration and competition purposes. Real-field predictions require device calibration and field validation.
+- **Hardware pin map** (matches [wiring_diagram.svg](wiring_diagram.svg)): HX711 `DOUT → GPIO 32`, `SCK → GPIO 33`; HC-SR04 `TRIG → GPIO 5`, `ECHO → GPIO 18` (via **R1 1kΩ / R2 2kΩ voltage divider**); capacitive moisture `AOUT → GPIO 34` (ADC1, input-only). The HC-SR04 echo pin is 5 V and **must** use the divider before reaching the 3.3 V GPIO.
+- **Model artifact**: `soil_compaction_model.pkl` ships with the repository, so the API boots without retraining. Regenerate or refresh it any time with `python train_model.py`.
+- **Credentials**: `.env`, `secrets.*`, `wifi_credentials.*`, virtualenvs, and `__pycache__/` are excluded via [.gitignore](.gitignore) — never commit real Wi-Fi keys or tokens.
+- **Operational assumptions**: critical threshold **2.0 MPa**, cone area **1.29 cm²** (`P = F/129`), plow-pan peak **22.5 cm**, history cap **500 records**.
 
 ---
 
