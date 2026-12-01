@@ -5,7 +5,7 @@
 ![scikit-learn](https://img.shields.io/badge/scikit--learn-RandomForest-F7931E.svg)
 ![ESP32](https://img.shields.io/badge/ESP32-Sensor%20Fusion-E7352C.svg)
 ![Domain](https://img.shields.io/badge/Domain-Soil%20Science%20%26%20Agriculture-22C55E.svg)
-![License](https://img.shields.io/badge/License-Unspecified-lightgrey.svg)
+![License](https://img.shields.io/badge/License-MIT-License-lightgrey.svg)
 
 A decoupled soil compaction monitoring platform built for the **World Soil Day 2026 Essay Competition** (*"Tackle Soil Compaction, Boost Food Production"*). A **FastAPI + scikit-learn** backend classifies soil compaction into three agronomic classes from sensor-fusion readings, while a single-file **Tailwind + Chart.js + Leaflet** dashboard renders the vertical soil profile, moisture–resistance correlation, spatial map, and measurement history. A **firmware** sketch for an ESP32 penetrometer (load cell, ultrasonic depth, capacitive moisture) streams live readings into the same API.
 
