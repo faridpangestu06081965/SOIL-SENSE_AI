@@ -1,0 +1,262 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 1220" width="1240" height="1220" role="img" aria-label="Diagram skematik wiring SOIL-SENSE AI">
+  <title>SOIL-SENSE AI — Diagram Skematik Wiring ESP32</title>
+  <defs>
+    <style>
+      @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=Inter:wght@400;500;600;700&amp;display=swap');
+      text{font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif}
+      .mono{font-family:'IBM Plex Mono',ui-monospace,'Cascadia Mono',Consolas,monospace}
+      .t-ink{fill:#241B12} .t-2{fill:#5D4C3B} .t-mut{fill:#8B7A66} .t-acc{fill:#B4552A}
+      .h-title{font-size:26px;font-weight:700;letter-spacing:.2px}
+      .h-sub{font-size:13.5px;fill:#5D4C3B}
+      .mod-title{font-size:13.5px;font-weight:700;fill:#241B12}
+      .mod-sub{font-size:10px;fill:#8B7A66}
+      .pin{font-size:9.5px;font-weight:600}
+      .net{font-size:10.5px;font-weight:600}
+      .box-lbl{font-size:11px;fill:#5D4C3B}
+      .lg{font-size:11.5px;fill:#3B2E22}
+      .tl{font-size:11.5px;fill:#3B2E22}
+      .th{font-size:11px;font-weight:700;fill:#8B7A66;letter-spacing:.4px}
+      .note{font-size:10.5px;fill:#8B7A66}
+      .foot{font-size:11px;fill:#8B7A66}
+    </style>
+    <linearGradient id="gSoil" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#4A3423"/><stop offset="0.36" stop-color="#7C5533"/>
+      <stop offset="0.68" stop-color="#B08050"/><stop offset="1" stop-color="#DDC79C"/>
+    </linearGradient>
+    <linearGradient id="gBoard" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3C2E20"/><stop offset="1" stop-color="#241B12"/>
+    </linearGradient>
+    <pattern id="grid" width="26" height="26" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1" fill="#E3D6C0"/>
+    </pattern>
+  </defs>
+
+  <!-- Latar -->
+  <rect x="0" y="0" width="1240" height="1220" fill="#F6F0E6"/>
+  <rect x="0" y="0" width="1240" height="1220" fill="url(#grid)"/>
+
+  <!-- ===================== HEADER ===================== -->
+  <text class="h-title t-ink" x="48" y="54">SOIL-SENSE AI</text>
+  <text class="h-sub" x="48" y="80">Diagram Skematik Wiring — Smart Penetrometer berbasis ESP32 (Sensor Fusi)</text>
+  <text class="mono t-mut" x="1192" y="50" text-anchor="end" font-size="11">firmware/soil_sense_esp32.ino</text>
+  <text class="mono t-mut" x="1192" y="70" text-anchor="end" font-size="11">Revisi 1.1</text>
+  <line x1="0" y1="96" x2="1240" y2="96" stroke="#E0D2BC" stroke-width="1"/>
+  <rect x="0" y="96" width="1240" height="5" fill="url(#gSoil)"/>
+
+  <!-- ===================== PETA KABEL ===================== -->
+  <g stroke-linecap="round" fill="none">
+
+    <!-- Load Cell -> HX711 (kanal A) -->
+    <line x1="100" y1="250" x2="100" y2="300" stroke="#9E2B25" stroke-width="2.4"/>
+    <line x1="160" y1="250" x2="160" y2="300" stroke="#241B12" stroke-width="2.4"/>
+    <line x1="220" y1="250" x2="220" y2="300" stroke="#EADFCB" stroke-width="2.4"/>
+    <line x1="280" y1="250" x2="280" y2="300" stroke="#5B7A34" stroke-width="2.4"/>
+
+    <!-- HX711 -> ESP32 (baris lurus) -->
+    <line x1="350" y1="380" x2="452" y2="380" stroke="#9E2B25" stroke-width="2.4"/>
+    <line x1="350" y1="405" x2="452" y2="405" stroke="#241B12" stroke-width="2.4"/>
+    <line x1="350" y1="430" x2="452" y2="430" stroke="#4A7C8C" stroke-width="2.4"/>
+    <line x1="350" y1="455" x2="452" y2="455" stroke="#5B7A34" stroke-width="2.4"/>
+
+    <!-- Cabang daya 3V3 ke Moisture (dengan hop melintasi DOUT & SCK) -->
+    <path d="M425 380 L425 399 A6 6 0 0 1 425 411 L425 424 A6 6 0 0 1 425 436 L425 449 A6 6 0 0 1 425 461 L425 600 L350 600" stroke="#9E2B25" stroke-width="2.4"/>
+    <!-- Cabang GND ke Moisture -->
+    <path d="M445 405 L445 424 A6 6 0 0 1 445 436 L445 449 A6 6 0 0 1 445 461 L445 625 L350 625" stroke="#241B12" stroke-width="2.4"/>
+    <!-- AOUT moisture -> GPIO34 -->
+    <line x1="350" y1="650" x2="452" y2="650" stroke="#8B7A66" stroke-width="2.4"/>
+
+    <!-- ESP32 -> HC-SR04 -->
+    <line x1="778" y1="250" x2="900" y2="250" stroke="#C08A2E" stroke-width="2.4"/>
+    <line x1="778" y1="290" x2="900" y2="290" stroke="#241B12" stroke-width="2.4"/>
+    <line x1="778" y1="330" x2="900" y2="330" stroke="#B4552A" stroke-width="2.4"/>
+    <!-- ECHO melalui pembagi tegangan R1/R2 -->
+    <line x1="778" y1="370" x2="840" y2="370" stroke="#6E4B2F" stroke-width="2.4"/>
+    <line x1="840" y1="370" x2="853" y2="370" stroke="#6E4B2F" stroke-width="2.4"/>
+    <line x1="887" y1="370" x2="900" y2="370" stroke="#6E4B2F" stroke-width="2.4"/>
+    <line x1="840" y1="370" x2="840" y2="404" stroke="#241B12" stroke-width="2.4"/>
+    <line x1="840" y1="438" x2="840" y2="452" stroke="#241B12" stroke-width="2.4"/>
+  </g>
+
+  <!-- Titik sambungan (junction) -->
+  <circle cx="425" cy="380" r="4.5" fill="#B4552A"/>
+  <circle cx="445" cy="405" r="4.5" fill="#B4552A"/>
+  <circle cx="840" cy="370" r="4.5" fill="#B4552A"/>
+
+  <!-- Simbol GND pembagi -->
+  <g stroke="#241B12" stroke-width="2.4" stroke-linecap="round">
+    <line x1="826" y1="452" x2="854" y2="452"/>
+    <line x1="831" y1="459" x2="849" y2="459"/>
+    <line x1="836" y1="466" x2="844" y2="466"/>
+  </g>
+
+  <!-- Resistor R1 (horizontal, seri ECHO) -->
+  <rect x="853" y="363" width="34" height="14" rx="2" fill="#FFFDF8" stroke="#6E4B2F" stroke-width="1.6"/>
+  <text class="mono t-2" x="870" y="357" text-anchor="middle" font-size="9.5">R1 1k</text>
+  <!-- Resistor R2 (vertikal, ke GND) -->
+  <rect x="833" y="404" width="14" height="34" rx="2" fill="#FFFDF8" stroke="#6E4B2F" stroke-width="1.6"/>
+  <text class="mono t-2" x="854" y="425" font-size="9.5">R2 2k</text>
+
+  <!-- Label pin dekat modul -->
+  <text class="mono pin t-mut" x="100" y="292" text-anchor="middle" fill="#9E2B25">E+</text>
+  <text class="mono pin t-mut" x="160" y="292" text-anchor="middle" fill="#241B12">E-</text>
+  <text class="mono pin t-mut" x="220" y="292" text-anchor="middle" fill="#6E4B2F">A+</text>
+  <text class="mono pin t-mut" x="280" y="292" text-anchor="middle" fill="#5B7A34">A-</text>
+
+  <text class="mono pin t-2" x="344" y="376" text-anchor="end">VCC</text>
+  <text class="mono pin t-2" x="344" y="401" text-anchor="end">GND</text>
+  <text class="mono pin t-2" x="344" y="426" text-anchor="end">DOUT</text>
+  <text class="mono pin t-2" x="344" y="451" text-anchor="end">SCK</text>
+
+  <text class="mono pin t-2" x="344" y="596" text-anchor="end">VCC</text>
+  <text class="mono pin t-2" x="344" y="621" text-anchor="end">GND</text>
+  <text class="mono pin t-2" x="344" y="646" text-anchor="end">AOUT</text>
+
+  <text class="mono pin t-2" x="906" y="246">VCC</text>
+  <text class="mono pin t-2" x="906" y="286">GND</text>
+  <text class="mono pin t-2" x="906" y="326">TRIG</text>
+  <text class="mono pin t-2" x="906" y="366">ECHO</text>
+
+  <!-- ===================== MODUL: LOAD CELL ===================== -->
+  <rect x="40" y="150" width="310" height="100" rx="12" fill="#FFFDF8" stroke="#D8C9B2" stroke-width="1.4"/>
+  <text class="mod-title" x="56" y="182">Load Cell — Strain Gauge</text>
+  <text class="mod-sub" x="56" y="200">4-wire S-Type Load Cell</text>
+  <text class="mod-sub" x="56" y="216">kapasitas 50 kg / ~490 N</text>
+  <text class="mod-sub" x="56" y="234">E+/E- eksitasi · A+/A- sinyal</text>
+  <circle cx="100" cy="250" r="3.5" fill="#C89A4A"/>
+  <circle cx="160" cy="250" r="3.5" fill="#C89A4A"/>
+  <circle cx="220" cy="250" r="3.5" fill="#C89A4A"/>
+  <circle cx="280" cy="250" r="3.5" fill="#C89A4A"/>
+
+  <!-- ===================== MODUL: HX711 ===================== -->
+  <rect x="40" y="300" width="310" height="180" rx="12" fill="#FFFDF8" stroke="#D8C9B2" stroke-width="1.4"/>
+  <text class="mod-title" x="56" y="336">HX711 — Penguat Load Cell</text>
+  <text class="mod-sub" x="56" y="354">ADC 24-bit, kanal A</text>
+  <line x1="56" y1="366" x2="150" y2="366" stroke="#B4552A" stroke-width="3" stroke-linecap="round"/>
+  <text class="mod-sub" x="56" y="392">VCC 3V3 · DOUT/SCK → GPIO</text>
+  <circle cx="100" cy="300" r="3.5" fill="#C89A4A"/>
+  <circle cx="160" cy="300" r="3.5" fill="#C89A4A"/>
+  <circle cx="220" cy="300" r="3.5" fill="#C89A4A"/>
+  <circle cx="280" cy="300" r="3.5" fill="#C89A4A"/>
+  <circle cx="350" cy="380" r="3.5" fill="#C89A4A"/>
+  <circle cx="350" cy="405" r="3.5" fill="#C89A4A"/>
+  <circle cx="350" cy="430" r="3.5" fill="#C89A4A"/>
+  <circle cx="350" cy="455" r="3.5" fill="#C89A4A"/>
+
+  <!-- ===================== MODUL: SOIL MOISTURE ===================== -->
+  <rect x="40" y="520" width="310" height="190" rx="12" fill="#FFFDF8" stroke="#D8C9B2" stroke-width="1.4"/>
+  <text class="mod-title" x="56" y="556">Capacitive Soil Moisture</text>
+  <text class="mod-sub" x="56" y="574">Sensor kelembapan kapasitif (ADC)</text>
+  <line x1="56" y1="586" x2="150" y2="586" stroke="#B4552A" stroke-width="3" stroke-linecap="round"/>
+  <text class="mod-sub" x="56" y="612">Rentang 10-45 % (sesuai dataset ML)</text>
+  <circle cx="350" cy="600" r="3.5" fill="#C89A4A"/>
+  <circle cx="350" cy="625" r="3.5" fill="#C89A4A"/>
+  <circle cx="350" cy="650" r="3.5" fill="#C89A4A"/>
+
+  <!-- ===================== MODUL: HC-SR04 ===================== -->
+  <rect x="900" y="200" width="320" height="210" rx="12" fill="#FFFDF8" stroke="#D8C9B2" stroke-width="1.4"/>
+  <text class="mod-title" x="916" y="232">HC-SR04 — Ultrasonik</text>
+  <text class="mod-sub" x="916" y="248">Mengukur kedalaman penetrasi (cm)</text>
+  <circle cx="1010" cy="300" r="26" fill="#F2EADD" stroke="#C6B69F" stroke-width="1.6"/>
+  <circle cx="1010" cy="300" r="17" fill="#241B12"/>
+  <circle cx="1120" cy="300" r="26" fill="#F2EADD" stroke="#C6B69F" stroke-width="1.6"/>
+  <circle cx="1120" cy="300" r="17" fill="#241B12"/>
+  <text class="mono mod-sub" x="1010" y="345" text-anchor="middle" font-size="9.5">TX</text>
+  <text class="mono mod-sub" x="1120" y="345" text-anchor="middle" font-size="9.5">RX</text>
+  <circle cx="900" cy="250" r="3.5" fill="#C89A4A"/>
+  <circle cx="900" cy="290" r="3.5" fill="#C89A4A"/>
+  <circle cx="900" cy="330" r="3.5" fill="#C89A4A"/>
+  <circle cx="900" cy="370" r="3.5" fill="#C89A4A"/>
+
+  <!-- Catatan pembagi tegangan -->
+  <rect x="900" y="428" width="320" height="52" rx="8" fill="#F8EADF" stroke="#EAD6C2" stroke-width="1"/>
+  <text class="note" x="914" y="448" fill="#8A3C1C" font-weight="600">Pembagi tegangan R1·R2</text>
+  <text class="note" x="914" y="465">Menurunkan ECHO 5V → ±3,3V (aman untuk GPIO18)</text>
+
+  <!-- ===================== PIRANTI: ESP32 ===================== -->
+  <rect x="470" y="170" width="290" height="520" rx="16" fill="url(#gBoard)" stroke="#1A120B" stroke-width="1.5"/>
+  <text class="mono" x="615" y="216" text-anchor="middle" font-size="24" font-weight="700" fill="#F6F0E6">ESP32</text>
+  <text class="mono" x="615" y="240" text-anchor="middle" font-size="11" fill="#C89A4A">DevKit V1 · 30-pin</text>
+  <line x1="520" y1="258" x2="710" y2="258" stroke="rgba(255,255,255,.14)" stroke-width="1"/>
+  <text class="mono" x="615" y="300" text-anchor="middle" font-size="10" fill="rgba(246,240,230,.55)">Wi-Fi 2,4 GHz</text>
+  <text class="mono" x="615" y="322" text-anchor="middle" font-size="10" fill="rgba(246,240,230,.55)">→ /api/predict</text>
+
+  <!-- Pad kiri -->
+  <rect x="452" y="374" width="18" height="12" rx="3" fill="#C89A4A"/>
+  <rect x="452" y="399" width="18" height="12" rx="3" fill="#C89A4A"/>
+  <rect x="452" y="424" width="18" height="12" rx="3" fill="#C89A4A"/>
+  <rect x="452" y="449" width="18" height="12" rx="3" fill="#C89A4A"/>
+  <rect x="452" y="644" width="18" height="12" rx="3" fill="#C89A4A"/>
+  <!-- Pad kanan -->
+  <rect x="760" y="244" width="18" height="12" rx="3" fill="#C89A4A"/>
+  <rect x="760" y="284" width="18" height="12" rx="3" fill="#C89A4A"/>
+  <rect x="760" y="324" width="18" height="12" rx="3" fill="#C89A4A"/>
+  <rect x="760" y="364" width="18" height="12" rx="3" fill="#C89A4A"/>
+
+  <!-- Label pin di dalam board -->
+  <text class="mono pin" x="486" y="384" fill="#F6F0E6">3V3</text>
+  <text class="mono pin" x="486" y="409" fill="#F6F0E6">GND</text>
+  <text class="mono pin" x="486" y="434" fill="#F6F0E6">GPIO 32</text>
+  <text class="mono pin" x="486" y="459" fill="#F6F0E6">GPIO 33</text>
+  <text class="mono pin" x="486" y="654" fill="#F6F0E6">GPIO 34</text>
+  <text class="mono pin" x="744" y="254" text-anchor="end" fill="#F6F0E6">5V</text>
+  <text class="mono pin" x="744" y="294" text-anchor="end" fill="#F6F0E6">GND</text>
+  <text class="mono pin" x="744" y="334" text-anchor="end" fill="#F6F0E6">GPIO 5</text>
+  <text class="mono pin" x="744" y="374" text-anchor="end" fill="#F6F0E6">GPIO 18</text>
+
+  <!-- Port USB -->
+  <rect x="588" y="690" width="54" height="20" rx="4" fill="#6E4B2F"/>
+  <text class="mono" x="615" y="704" text-anchor="middle" font-size="9" fill="#DDC79C">USB</text>
+
+  <!-- ===================== KETERANGAN ===================== -->
+  <rect x="40" y="790" width="540" height="370" rx="12" fill="#FFFDF8" stroke="#D8C9B2" stroke-width="1.4"/>
+  <text class="mod-title" x="64" y="822">Keterangan</text>
+  <line x1="64" y1="834" x2="130" y2="834" stroke="#B4552A" stroke-width="3" stroke-linecap="round"/>
+
+  <text class="th" x="64" y="862">KABEL DAYA &amp; SINYAL ESP32</text>
+  <rect x="64" y="874" width="22" height="9" rx="2" fill="#9E2B25"/><text class="lg" x="98" y="882">3V3 — daya 3,3 V</text>
+  <rect x="64" y="898" width="22" height="9" rx="2" fill="#C08A2E"/><text class="lg" x="98" y="906">5V — daya 5 V (HC-SR04)</text>
+  <rect x="64" y="922" width="22" height="9" rx="2" fill="#241B12"/><text class="lg" x="98" y="930">GND — ground (0 V)</text>
+  <rect x="64" y="946" width="22" height="9" rx="2" fill="#4A7C8C"/><text class="lg" x="98" y="954">Sinyal digital (DOUT / SCK / TRIG)</text>
+  <rect x="64" y="970" width="22" height="9" rx="2" fill="#8B7A66"/><text class="lg" x="98" y="978">Sinyal analog (AOUT)</text>
+
+  <text class="th" x="64" y="1008">KABEL LOAD CELL → HX711</text>
+  <rect x="64" y="1020" width="22" height="9" rx="2" fill="#9E2B25"/><text class="lg" x="98" y="1028">E+ — eksitasi (+)</text>
+  <rect x="64" y="1040" width="22" height="9" rx="2" fill="#241B12"/><text class="lg" x="98" y="1048">E− — eksitasi (−)</text>
+  <rect x="300" y="1020" width="22" height="9" rx="2" fill="#EADFCB" stroke="#C6B69F" stroke-width="1"/><text class="lg" x="334" y="1028">A+ — sinyal (+)</text>
+  <rect x="300" y="1040" width="22" height="9" rx="2" fill="#5B7A34"/><text class="lg" x="334" y="1048">A− — sinyal (−)</text>
+  <text class="th" x="64" y="1082">CATATAN</text>
+  <text class="note" x="64" y="1104">• ECHO HC-SR04 (5V) diturunkan ke ±3,3V oleh R1 (1k) → R2 (2k) ke GND.</text>
+  <text class="note" x="64" y="1124">• Load Cell 50 kg S-Type ≈ 490 N → resistensi penetrasi &gt; 3,5 MPa (luas kerucut 1,29 cm²).</text>
+  <text class="note" x="64" y="1144">• Lengkungan = kabel melintas tanpa tersambung · Titik bulat = sambungan.</text>
+
+  <!-- ===================== TABEL GPIO ===================== -->
+  <rect x="600" y="790" width="600" height="370" rx="12" fill="#FFFDF8" stroke="#D8C9B2" stroke-width="1.4"/>
+  <text class="mod-title" x="624" y="822">Peta Koneksi GPIO</text>
+  <line x1="624" y1="834" x2="724" y2="834" stroke="#B4552A" stroke-width="3" stroke-linecap="round"/>
+
+  <text class="th" x="624" y="858">MODUL</text>
+  <text class="th" x="820" y="858">PIN MODUL</text>
+  <text class="th" x="940" y="858">GPIO ESP32</text>
+  <line x1="624" y1="866" x2="1176" y2="866" stroke="#EFE3D0" stroke-width="1"/>
+
+  <g class="mono tl">
+    <text x="624" y="888">Load Cell</text><text x="820" y="888">E+ / E− / A+ / A−</text><text x="940" y="888" fill="#5D4C3B">→ HX711 (kanal A)</text>
+    <text x="624" y="909">HX711</text><text x="820" y="909">VCC</text><text x="940" y="909" fill="#9E2B25">3V3</text>
+    <text x="624" y="930">HX711</text><text x="820" y="930">GND</text><text x="940" y="930" fill="#241B12">GND</text>
+    <text x="624" y="951">HX711</text><text x="820" y="951">DOUT</text><text x="940" y="951" fill="#8A3C1C">GPIO 32</text>
+    <text x="624" y="972">HX711</text><text x="820" y="972">SCK</text><text x="940" y="972" fill="#8A3C1C">GPIO 33</text>
+    <text x="624" y="993">HC-SR04</text><text x="820" y="993">VCC</text><text x="940" y="993" fill="#C08A2E">5V</text>
+    <text x="624" y="1014">HC-SR04</text><text x="820" y="1014">GND</text><text x="940" y="1014" fill="#241B12">GND</text>
+    <text x="624" y="1035">HC-SR04</text><text x="820" y="1035">TRIG</text><text x="940" y="1035" fill="#B4552A">GPIO 5</text>
+    <text x="624" y="1056">HC-SR04</text><text x="820" y="1056">ECHO</text><text x="940" y="1056" fill="#6E4B2F">GPIO 18 · via divider R1·R2</text>
+    <text x="624" y="1077">Moisture</text><text x="820" y="1077">VCC</text><text x="940" y="1077" fill="#9E2B25">3V3</text>
+    <text x="624" y="1098">Moisture</text><text x="820" y="1098">GND</text><text x="940" y="1098" fill="#241B12">GND</text>
+    <text x="624" y="1119">Moisture</text><text x="820" y="1119">AOUT</text><text x="940" y="1119" fill="#8B7A66">GPIO 34 · ADC1</text>
+  </g>
+  <line x1="624" y1="1132" x2="1176" y2="1132" stroke="#EFE3D0" stroke-width="1"/>
+  <text class="note" x="624" y="1148">GPIO 34 = ADC1 (input-only). Semua GND disatukan (common ground).</text>
+
+  <!-- ===================== FOOTER ===================== -->
+  <text class="foot" x="620" y="1196" text-anchor="middle">SOIL-SENSE AI · Wiring Diagram · Lomba Esai World Soil Day 2026 — "Tackle Soil Compaction, Boost Food Production"</text>
+  <rect x="0" y="1206" width="1240" height="14" fill="url(#gSoil)"/>
+</svg>

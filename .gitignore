@@ -1,0 +1,30 @@
+# ---------- Python ----------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# ---------- Rahasia / lingkungan lokal ----------
+# JANGAN commit kredensial. Simpan nilai asli di file lokal, bukan di repo.
+.env
+.env.*
+*.local
+secrets.*
+config.local.*
+wifi_credentials.*
+
+# ---------- OS / Editor ----------
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# ---------- Node (bila ditambahkan) ----------
+node_modules/
+
+# ---------- Log ----------
+*.log

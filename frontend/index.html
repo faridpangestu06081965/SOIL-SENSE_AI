@@ -1,0 +1,1649 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SOIL-SENSE AI — Smart Soil Compaction Monitoring</title>
+<meta name="description" content="Sistem monitoring dan prediksi pemadatan tanah berbasis sensor fusi dan machine learning." />
+
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        fontFamily: {
+          sans: ['Inter', 'system-ui', 'sans-serif'],
+          mono: ['"IBM Plex Mono"', 'ui-monospace', 'monospace']
+        }
+      }
+    }
+  };
+</script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+<style>
+/* ==========================================================================
+   SOIL-SENSE — Design tokens
+   ========================================================================== */
+:root{
+  /* --- Chrome: humus gelap hangat --- */
+  --ink:#1F1710;
+  --ink-soft:#2B2118;
+  --paper:#F6F0E6;
+  --surface:#FFFDF8;
+  --line:#E8DDCB;
+  --line-soft:#F1E8D9;
+  --line-strong:#D8C9B2;
+  --line-ink:rgba(255,255,255,.10);
+  /* --- Teks: cokelat-abu hangat --- */
+  --text:#241B12;
+  --text-2:#5D4C3B;
+  --muted:#8B7A66;
+  --muted-2:#AA9B87;
+  /* --- Brand: terakota / lempung --- */
+  --accent:#B4552A;
+  --accent-ink:#8A3C1C;
+  --accent-soft:#F8EADF;
+  --accent-2:#C98A3C;
+  /* --- Palet horizon tanah --- */
+  --humus:#241B12;
+  --loam:#6E4B2F;
+  --clay:#B4552A;
+  --ochre:#C89A4A;
+  --sand:#DDC79C;
+  /* --- Status (semantik kesehatan tanah) --- */
+  --ok:#5B7A34;
+  --warn:#C08A2E;
+  --crit:#9E2B25;
+  /* --- Air (kelembapan) --- */
+  --water:#4A7C8C;
+  --r:13px;
+  --r-sm:9px;
+  --shadow:0 1px 2px rgba(31,23,16,.05), 0 8px 24px -16px rgba(31,23,16,.32);
+  --shadow-lg:0 2px 5px rgba(31,23,16,.06), 0 22px 48px -24px rgba(31,23,16,.42);
+}
+
+*{ box-sizing:border-box; }
+html{ -webkit-text-size-adjust:100%; }
+body{
+  margin:0;
+  background:var(--paper);
+  color:var(--text);
+  font-family:'Inter',system-ui,sans-serif;
+  font-size:14px;
+  line-height:1.5;
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+}
+.mono{ font-family:'IBM Plex Mono',ui-monospace,monospace; font-variant-numeric:tabular-nums; font-feature-settings:"tnum" 1; }
+
+/* Latar tanah hangat: gradasi lembut + butiran pasir halus */
+.page-grid{
+  background-color:var(--paper);
+  background-image:
+    radial-gradient(900px 420px at 8% -6%, rgba(200,154,74,.13), transparent 60%),
+    radial-gradient(760px 380px at 100% 0%, rgba(180,85,42,.09), transparent 62%),
+    radial-gradient(circle at 1px 1px, rgba(110,75,47,.075) 1px, transparent 0);
+  background-size:auto, auto, 24px 24px;
+  background-attachment:fixed, fixed, scroll;
+}
+
+/* Baris horizon tanah (O → A → B → C) sebagai aksen khas tema */
+.horizon-bar{
+  height:4px; width:100%;
+  background:linear-gradient(90deg,
+    var(--humus) 0 20%, var(--loam) 20% 44%,
+    var(--ochre) 44% 66%, var(--clay) 66% 84%, var(--sand) 84% 100%);
+}
+
+/* ==========================================================================
+   Typography helpers
+   ========================================================================== */
+.eyebrow{
+  font-size:10.5px; font-weight:700; letter-spacing:.11em; text-transform:uppercase;
+  color:var(--muted-2);
+}
+.hair{ height:1px; background:var(--line); }
+
+/* ==========================================================================
+   Panels
+   ========================================================================== */
+.panel{
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:var(--r);
+  box-shadow:var(--shadow);
+  overflow:hidden;
+  transition:box-shadow .28s ease, border-color .28s ease;
+}
+@media (hover:hover){ .panel:hover{ box-shadow:var(--shadow-lg); border-color:var(--line-strong); } }
+.panel-head{
+  display:flex; align-items:center; justify-content:space-between; gap:14px;
+  padding:14px 18px; border-bottom:1px solid var(--line-soft);
+}
+.panel-title{
+  display:flex; align-items:center; gap:9px;
+  font-size:13px; font-weight:650; letter-spacing:-.01em; color:var(--text);
+}
+.panel-body{ padding:18px; }
+.ico,.ico-sm{ fill:none; stroke:currentColor; stroke-linecap:round; stroke-linejoin:round; }
+.ico{ width:16px; height:16px; flex:none; stroke-width:1.7; }
+.ico-sm{ width:14px; height:14px; flex:none; stroke-width:1.8; }
+
+/* ==========================================================================
+   Topbar
+   ========================================================================== */
+.topbar{
+  position:relative;
+  background:var(--ink);
+  background-image:
+    linear-gradient(180deg, rgba(255,255,255,.04), rgba(255,255,255,0) 62%),
+    radial-gradient(680px 180px at 10% 128%, rgba(180,85,42,.30), transparent 70%),
+    radial-gradient(560px 150px at 88% -30%, rgba(200,154,74,.16), transparent 70%);
+  border-bottom:1px solid #000;
+}
+.topbar::after{
+  content:''; position:absolute; left:0; right:0; bottom:-1px; height:3px; z-index:1;
+  background:linear-gradient(90deg,
+    var(--humus) 0 22%, var(--loam) 22% 45%,
+    var(--ochre) 45% 67%, var(--clay) 67% 85%, var(--sand) 85% 100%);
+  opacity:.9;
+}
+.brand-mark{
+  width:34px; height:34px; border-radius:9px;
+  background:linear-gradient(155deg,var(--accent-2),var(--clay) 58%,var(--accent-ink));
+  display:grid; place-items:center; flex:none;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.30), 0 3px 10px -3px rgba(180,85,42,.75);
+}
+.brand-mark svg{ width:19px; height:19px; stroke:#fff; stroke-width:1.9; fill:none; stroke-linecap:round; stroke-linejoin:round; }
+.wordmark{ color:#fff; font-size:14px; font-weight:700; letter-spacing:.02em; }
+.wordmark em{ font-style:normal; color:#E9A567; }
+.topbar-sub{ color:rgba(255,255,255,.44); font-size:11.5px; letter-spacing:.04em; }
+
+/* ==========================================================================
+   Buttons
+   ========================================================================== */
+.btn{
+  display:inline-flex; align-items:center; justify-content:center; gap:8px;
+  font-size:12.5px; font-weight:600; letter-spacing:.005em;
+  border-radius:9px; padding:9px 14px; border:1px solid transparent;
+  cursor:pointer; transition:background .16s ease, border-color .16s ease, color .16s ease, transform .1s ease;
+  white-space:nowrap;
+}
+.btn:active{ transform:translateY(.5px); }
+.btn:disabled{ opacity:.55; cursor:not-allowed; }
+.btn:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+.btn-primary{ background:linear-gradient(155deg,var(--clay),var(--accent-ink)); color:#fff; box-shadow:0 7px 18px -9px rgba(138,60,28,.95); }
+.btn-primary:hover:not(:disabled){ filter:brightness(1.07); }
+.btn-ink{ background:var(--ink); color:#fff; }
+.btn-ink:hover:not(:disabled){ background:#2E2318; }
+.btn-ghost{ background:var(--surface); color:var(--text-2); border-color:var(--line); }
+.btn-ghost:hover:not(:disabled){ background:#FAF4E9; border-color:var(--line-strong,#D9CBB6); color:var(--text); }
+.btn-outline-light{
+  background:rgba(255,255,255,.06); color:#fff; border-color:rgba(255,255,255,.18);
+}
+.btn-outline-light:hover:not(:disabled){ background:rgba(255,255,255,.12); border-color:rgba(255,255,255,.3); }
+.btn-block{ width:100%; }
+
+/* ==========================================================================
+   Chips / pills
+   ========================================================================== */
+.chip{
+  display:inline-flex; align-items:center; gap:6px;
+  font-size:11px; font-weight:600; padding:4px 9px; border-radius:999px;
+  border:1px solid var(--line); background:#FBF5EA; color:var(--text-2);
+}
+.chip-ink{ border-color:var(--line-ink); background:rgba(255,255,255,.05); color:rgba(255,255,255,.72); }
+.dot{ width:6px; height:6px; border-radius:50%; flex:none; }
+.pill{
+  display:inline-flex; align-items:center; gap:7px;
+  font-size:11.5px; font-weight:650; padding:5px 11px; border-radius:999px;
+  border:1px solid; letter-spacing:.005em;
+}
+
+/* ==========================================================================
+   KPI strip
+   ========================================================================== */
+.kpi-grid{ display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); }
+.kpi{ padding:18px 20px; position:relative; }
+.kpi + .kpi{ border-left:1px solid var(--line-soft); }
+.kpi-top{ display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px; }
+.kpi-ico{ width:28px; height:28px; border-radius:8px; display:grid; place-items:center; background:#F2EADD; color:var(--text-2); }
+.kpi-val{ font-size:27px; font-weight:600; letter-spacing:-.02em; line-height:1; color:var(--text); }
+.kpi-unit{ font-size:12px; font-weight:600; color:var(--muted-2); margin-left:5px; letter-spacing:0; }
+.kpi-note{ margin-top:9px; font-size:11px; color:var(--muted); }
+.meter{ height:4px; border-radius:99px; background:#EDE3D3; overflow:hidden; margin-top:11px; }
+.meter > i{ display:block; height:100%; border-radius:99px; transition:width .8s cubic-bezier(.2,.8,.2,1); }
+
+/* ==========================================================================
+   Form controls
+   ========================================================================== */
+.field{ margin-bottom:18px; }
+.field-head{ display:flex; align-items:baseline; justify-content:space-between; margin-bottom:9px; }
+.field-label{ font-size:12px; font-weight:600; color:var(--text-2); display:flex; align-items:center; gap:7px; }
+.field-val{ font-size:12.5px; font-weight:600; color:var(--accent-ink); }
+.field-val b{ font-size:14px; }
+
+input[type=range]{
+  -webkit-appearance:none; appearance:none; width:100%; height:3px; border-radius:99px;
+  background:linear-gradient(90deg, var(--accent) var(--fill,50%), #EADFCE var(--fill,50%));
+  outline:none; margin:0; cursor:pointer;
+}
+input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none; width:16px; height:16px; border-radius:50%;
+  background:#fff; border:2px solid var(--accent);
+  box-shadow:0 1px 4px rgba(31,23,16,.28); cursor:grab; transition:transform .12s ease;
+}
+input[type=range]::-webkit-slider-thumb:active{ transform:scale(1.14); cursor:grabbing; }
+input[type=range]::-moz-range-thumb{
+  width:14px; height:14px; border-radius:50%; background:#fff; border:2px solid var(--accent);
+  box-shadow:0 1px 4px rgba(31,23,16,.28); cursor:grab;
+}
+input[type=range]:focus-visible::-webkit-slider-thumb{ outline:2px solid var(--accent); outline-offset:2px; }
+
+.selectwrap{ position:relative; }
+.selectwrap svg{ position:absolute; right:11px; top:50%; transform:translateY(-50%); pointer-events:none; color:var(--muted-2); }
+select{
+  -webkit-appearance:none; appearance:none; width:100%;
+  background:var(--surface); color:var(--text);
+  border:1px solid var(--line); border-radius:var(--r-sm);
+  padding:10px 34px 10px 12px; font-size:12.5px; font-weight:550;
+  font-family:inherit; cursor:pointer; transition:border-color .16s ease, box-shadow .16s ease;
+}
+select option{ background:var(--surface); color:var(--text); }
+select:hover{ border-color:#D9CBB6; }
+select:focus{ outline:none; border-color:var(--accent); box-shadow:0 0 0 3px rgba(180,85,42,.13); }
+
+.notebox{
+  display:flex; gap:9px; align-items:flex-start;
+  background:#FAF4E9; border:1px solid var(--line-soft); border-radius:var(--r-sm);
+  padding:10px 12px; font-size:11.5px; color:var(--muted); line-height:1.45;
+}
+
+/* ==========================================================================
+   Verdict panel
+   ========================================================================== */
+.verdict-empty{
+  flex:1; display:grid; place-items:center; text-align:center; padding:22px 12px 8px;
+}
+.verdict-empty p{ font-size:12px; color:var(--muted); max-width:250px; margin:14px auto 0; line-height:1.6; }
+.stat-tile{ border:1px solid var(--line-soft); border-radius:var(--r-sm); padding:11px 12px; background:#FBF5EA; }
+.stat-tile .eyebrow{ margin-bottom:6px; }
+.stat-tile .v{ font-size:21px; font-weight:600; letter-spacing:-.02em; line-height:1; }
+.prob-row{ margin-bottom:9px; }
+.prob-track{ height:5px; border-radius:99px; background:#EDE3D3; overflow:hidden; }
+.prob-track > i{ display:block; height:100%; border-radius:99px; transition:width .7s cubic-bezier(.2,.8,.2,1); }
+.reco{
+  border-radius:var(--r-sm); background:var(--accent-soft);
+  border:1px solid #EBD7C3; border-left:3px solid var(--accent);
+  padding:12px 13px;
+}
+.reco p{ font-size:12px; color:#6B3A1F; line-height:1.5; margin:5px 0 0; font-weight:500; }
+
+/* ==========================================================================
+   Telemetry strip
+   ========================================================================== */
+.telemetry{
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
+  border:1px solid var(--line-soft); border-radius:var(--r-sm); overflow:hidden;
+  background:#FBF5EA; margin-bottom:14px;
+}
+.telemetry > div{ padding:9px 12px; }
+.telemetry > div + div{ border-left:1px solid var(--line-soft); }
+.telemetry .t-label{ font-size:9.5px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--muted-2); }
+.telemetry .t-val{ font-size:14px; font-weight:600; margin-top:3px; letter-spacing:-.01em; }
+.telemetry.live .t-val{ color:var(--accent-ink); }
+
+/* ==========================================================================
+   Konteks lahan (data terbuka)
+   ========================================================================== */
+.ctx-head{ display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:11px; }
+.ctx-row{
+  display:flex; align-items:baseline; justify-content:space-between; gap:14px;
+  padding:6px 0; border-bottom:1px solid var(--line-soft); font-size:12px;
+}
+.ctx-row:last-child{ border-bottom:none; }
+.ctx-row .k{ color:var(--muted); }
+.ctx-row .v{ color:var(--text); font-weight:600; }
+.ctx-hint{ font-size:11.5px; color:var(--muted); line-height:1.6; margin:0; }
+.ctx-flag{
+  display:inline-flex; align-items:center; gap:5px;
+  font-size:9.5px; font-weight:700; letter-spacing:.07em; text-transform:uppercase;
+  padding:3px 8px; border-radius:999px; border:1px solid var(--line-soft);
+  background:#FAF4E9; color:var(--muted-2); white-space:nowrap;
+}
+.sm-row{ margin-bottom:11px; }
+.sm-row:last-child{ margin-bottom:0; }
+.sm-top{ display:flex; align-items:baseline; justify-content:space-between; margin-bottom:5px; }
+.sm-top .k{ font-size:11px; color:var(--muted); }
+.sm-top .v{ font-size:11.5px; font-weight:600; }
+.sm-track{ height:5px; border-radius:99px; background:#EDE3D3; overflow:hidden; }
+.sm-track > i{ display:block; height:100%; border-radius:99px; transition:width .7s cubic-bezier(.2,.8,.2,1); }
+.tex-bar{
+  display:flex; height:13px; border-radius:6px; overflow:hidden;
+  border:1px solid var(--line-soft); margin-bottom:10px;
+}
+.tex-bar > span{ display:block; height:100%; transition:width .7s cubic-bezier(.2,.8,.2,1); }
+.tex-legend{ display:flex; flex-wrap:wrap; gap:6px 15px; margin-bottom:11px; }
+.tex-legend > div{ display:flex; align-items:center; gap:6px; font-size:11px; color:var(--text-2); }
+.tex-legend .dot{ width:7px; height:7px; }
+
+/* ==========================================================================
+   Charts
+   ========================================================================== */
+.chart-box{ position:relative; height:310px; }
+
+/* ==========================================================================
+   Map
+   ========================================================================== */
+#map{ height:414px; width:100%; background:#EDE3D3; z-index:0; }
+.leaflet-container{ font-family:'Inter',sans-serif; background:#EDE3D3; }
+.leaflet-control-attribution{
+  background:rgba(255,255,255,.82)!important; font-size:9.5px!important; color:#9C8B76!important;
+  border-radius:5px 0 0 0; padding:1px 6px!important;
+}
+.leaflet-control-attribution a{ color:#8B7A66!important; }
+.leaflet-bar{ border:none!important; box-shadow:0 1px 3px rgba(31,23,16,.16)!important; }
+.leaflet-bar a{
+  background:#fff!important; color:var(--text)!important; border-color:var(--line-soft)!important;
+  width:29px!important; height:29px!important; line-height:29px!important; font-size:15px!important;
+}
+.leaflet-popup-content-wrapper{
+  border-radius:10px!important; box-shadow:0 10px 30px -12px rgba(31,23,16,.5)!important;
+  border:1px solid var(--line)!important; padding:0!important;
+}
+.leaflet-popup-content{ margin:0!important; width:auto!important; min-width:194px; }
+.leaflet-popup-tip{ box-shadow:none!important; }
+.pop-head{ padding:10px 13px 9px; border-bottom:1px solid var(--line-soft); }
+.pop-head .nome{ font-size:12px; font-weight:650; color:var(--text); }
+.pop-status{ display:inline-flex; align-items:center; gap:6px; font-size:10.5px; font-weight:650; margin-top:5px; }
+.pop-body{ padding:9px 13px 11px; }
+.pop-row{ display:flex; justify-content:space-between; gap:14px; font-size:11px; padding:3.5px 0; }
+.pop-row span:first-child{ color:var(--muted); }
+.pop-row span:last-child{ color:var(--text); font-weight:600; }
+.pop-tag{
+  position:absolute; top:1px; left:0; width:100%; height:3px; border-radius:10px 10px 0 0;
+}
+
+/* Markers */
+.mk-wrap{ background:none!important; border:none!important; }
+.mk{ position:relative; display:block; width:20px; height:20px; }
+.mk i{
+  position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+  width:11px; height:11px; border-radius:50%;
+  background:var(--c); border:2px solid #fff; box-shadow:0 1px 4px rgba(31,23,16,.4), 0 0 0 1px rgba(31,23,16,.06);
+}
+.mk.pulse::after{
+  content:''; position:absolute; left:50%; top:50%; width:11px; height:11px;
+  transform:translate(-50%,-50%); border-radius:50%; background:var(--c); opacity:.5;
+  animation:ripple 2.2s cubic-bezier(0,0,.2,1) infinite;
+}
+@keyframes ripple{ 0%{ transform:translate(-50%,-50%) scale(1); opacity:.5 } 100%{ transform:translate(-50%,-50%) scale(3.4); opacity:0 } }
+.mk-point i{ background:var(--ink); }
+.mk-point::after{
+  content:''; position:absolute; left:50%; top:50%; width:19px; height:19px;
+  transform:translate(-50%,-50%); border-radius:50%;
+  border:1.5px dashed var(--ink); opacity:.5;
+}
+
+/* ==========================================================================
+   Table
+   ========================================================================== */
+.tbl-scroll{ max-height:430px; overflow:auto; }
+table.tbl{ width:100%; border-collapse:separate; border-spacing:0; font-size:12px; }
+table.tbl thead th{
+  position:sticky; top:0; z-index:2; background:#FAF4E9;
+  border-bottom:1px solid var(--line);
+  padding:9px 12px; text-align:left; white-space:nowrap;
+  font-size:9.5px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--muted-2);
+}
+table.tbl thead th.num, table.tbl tbody td.num{ text-align:right; }
+table.tbl tbody td{ padding:9px 12px; border-bottom:1px solid var(--line-soft); color:var(--text-2); white-space:nowrap; vertical-align:middle; }
+table.tbl tbody tr:hover td{ background:#FAF4E9; }
+table.tbl tbody tr:last-child td{ border-bottom:none; }
+.cell-strong{ color:var(--text); font-weight:600; }
+.cell-sub{ display:block; font-size:9.5px; color:var(--muted-2); letter-spacing:.03em; text-transform:uppercase; font-weight:600; margin-top:2px; }
+.badge{
+  display:inline-flex; align-items:center; gap:6px; font-size:10.5px; font-weight:650;
+  padding:3px 9px; border-radius:999px; border:1px solid;
+}
+
+/* ==========================================================================
+   Toast
+   ========================================================================== */
+#toast{
+  position:fixed; left:50%; bottom:22px; transform:translateX(-50%) translateY(14px);
+  opacity:0; pointer-events:none; transition:opacity .22s ease, transform .22s ease; z-index:900;
+}
+#toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
+.toast-inner{
+  display:flex; align-items:center; gap:10px;
+  background:var(--ink); color:#F3EADF; border-radius:10px;
+  padding:10px 14px; font-size:12px; font-weight:500;
+  box-shadow:0 16px 40px -16px rgba(31,23,16,.75);
+  border:1px solid rgba(255,255,255,.09);
+}
+.toast-inner .ico{ color:#E9A567; }
+
+/* ==========================================================================
+   Misc
+   ========================================================================== */
+.skeleton{ background:linear-gradient(90deg,#F0E7D9 25%,#FAF4E9 50%,#F0E7D9 75%); background-size:200% 100%; animation:sk 1.4s ease-in-out infinite; border-radius:6px; color:transparent!important; }
+@keyframes sk{ 0%{ background-position:200% 0 } 100%{ background-position:-200% 0 } }
+.scroll-thin::-webkit-scrollbar{ width:9px; height:9px; }
+.scroll-thin::-webkit-scrollbar-thumb{ background:#D9CBB6; border-radius:99px; border:2px solid var(--surface); }
+.scroll-thin::-webkit-scrollbar-thumb:hover{ background:#C6B69F; }
+.scroll-thin::-webkit-scrollbar-track{ background:transparent; }
+:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; border-radius:6px; }
+
+/* ==========================================================================
+   Hero — motif tanah & gerak halus
+   ========================================================================== */
+.hero-panel > .relative{ z-index:2; }
+.hero-panel::after{
+  content:''; position:absolute; inset:0; pointer-events:none; z-index:1;
+  background:linear-gradient(105deg, transparent 42%, rgba(255,255,255,.45) 50%, transparent 58%);
+  transform:translateX(-130%);
+  animation:sheen 9s ease-in-out infinite;
+}
+@keyframes sheen{ 0%,70%{ transform:translateX(-130%) } 100%{ transform:translateX(130%) } }
+.probe-float{ transform-box:fill-box; transform-origin:center; animation:floaty 5.5s ease-in-out infinite; }
+@keyframes floaty{ 0%,100%{ transform:translateY(0) } 50%{ transform:translateY(-6px) } }
+
+.spin{ animation:spin 1s linear infinite; }
+@keyframes spin{ to{ transform:rotate(360deg) } }
+.rise{ animation:rise .5s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes rise{ from{ opacity:0; transform:translateY(7px) } to{ opacity:1; transform:none } }
+
+@media (max-width:1024px){
+  .kpi-grid{ grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .kpi:nth-child(3){ border-left:none; }
+  .kpi:nth-child(n+3){ border-top:1px solid var(--line-soft); }
+}
+@media (max-width:560px){
+  .kpi-grid{ grid-template-columns:1fr; }
+  .kpi + .kpi{ border-left:none; border-top:1px solid var(--line-soft); }
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{ animation-duration:.001ms!important; transition-duration:.001ms!important; }
+}
+</style>
+</head>
+<body class="page-grid">
+
+<!-- ===================== ICON SPRITE ===================== -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-mark" viewBox="0 0 24 24">
+      <path d="M4 15.5c3-2.4 4.6-4 8-4s5 1.6 8 4"/>
+      <path d="M12 3.2v11.4"/><path d="M8.9 14.6h6.2L12 20.4z"/>
+    </symbol>
+    <symbol id="i-wave" viewBox="0 0 24 24"><path d="M2.5 12h3.6l2.2-6.5 3.6 13 2.3-6.5h7.3"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 2.8 21 7.6 12 12.4 3 7.6z"/><path d="M3 12.4 12 17.2l9-4.8"/><path d="M3 16.6 12 21.4l9-4.8"/></symbol>
+    <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M12 2.8l7.2 3v5.4c0 4.6-3.1 7.8-7.2 9.4-4.1-1.6-7.2-4.8-7.2-9.4V5.8z"/><path d="M8.9 11.9l2.1 2.1 4.1-4.1"/></symbol>
+    <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.4"/><circle cx="12" cy="12" r="3.4"/><path d="M12 1.6v3M12 19.4v3M1.6 12h3M19.4 12h3"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M5 21v-6M5 11V3M12 21v-9M12 8V3M19 21v-4M19 13V3"/><circle cx="5" cy="13" r="2.1"/><circle cx="12" cy="10" r="2.1"/><circle cx="19" cy="15" r="2.1"/></symbol>
+    <symbol id="i-beaker" viewBox="0 0 24 24"><path d="M9.2 2.8h5.6M10.4 2.8v5.6L5.6 17.1A2 2 0 0 0 7.4 20.2h9.2a2 2 0 0 0 1.8-3.1l-4.8-8.7V2.8"/><path d="M7.6 14.4h8.8"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21.2s6.8-5.6 6.8-10.9A6.8 6.8 0 0 0 5.2 10.3C5.2 15.6 12 21.2 12 21.2z"/><circle cx="12" cy="10.2" r="2.4"/></symbol>
+    <symbol id="i-table" viewBox="0 0 24 24"><rect x="3" y="4.2" width="18" height="15.6" rx="2.2"/><path d="M3 9.6h18M9.4 9.6v10.2"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3.2v11.4"/><path d="M7.4 10.4 12 15l4.6-4.6"/><path d="M4.2 20.4h15.6"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20.4 12a8.4 8.4 0 0 1-14.5 5.8"/><path d="M3.6 12A8.4 8.4 0 0 1 18.1 6.2"/><path d="M18.1 2.6v3.6h-3.6M5.9 21.4v-3.6h3.6"/></symbol>
+    <symbol id="i-ruler" viewBox="0 0 24 24"><rect x="8.2" y="2.6" width="7.6" height="18.8" rx="2"/><path d="M8.2 7.4h2.9M8.2 12h3.6M8.2 16.6h2.9"/></symbol>
+    <symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 2.9s6.1 6.6 6.1 10.6A6.1 6.1 0 1 1 5.9 13.5C5.9 9.5 12 2.9 12 2.9z"/></symbol>
+    <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M3.8 18.4a9 9 0 1 1 16.4 0"/><path d="M12 13.9l4.1-4.1"/><circle cx="12" cy="16.6" r="1.6"/></symbol>
+    <symbol id="i-terrain" viewBox="0 0 24 24"><path d="M2.6 19.4h18.8"/><path d="M4.4 19.4 10 8.2l3.1 5 2.3-3.1 4.2 9.3"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6.5 9.5 12 15l5.5-5.5"/></symbol>
+    <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 4.6v14.8"/><path d="M6.4 13.8 12 19.4l5.6-5.6"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.8"/><path d="M12 11.2v5M12 7.9h.01"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M4.8 12.6l4.6 4.6 9.8-10.4"/></symbol>
+    <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3.4 21.4 20H2.6z"/><path d="M12 9.6v4.6M12 17.2h.01"/></symbol>
+  </defs>
+</svg>
+
+<!-- ===================== TOPBAR ===================== -->
+<header class="topbar sticky top-0 z-40">
+  <div class="mx-auto max-w-[1400px] px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
+    <div class="flex items-center gap-3 min-w-0">
+      <div class="brand-mark"><svg><use href="#i-mark"/></svg></div>
+      <div class="flex items-baseline gap-2 min-w-0">
+        <span class="wordmark">SOIL-SENSE <em>AI</em></span>
+        <span class="hidden sm:inline topbar-sub">/ Field Monitoring Console</span>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2.5">
+      <span id="statusServer" class="chip chip-ink">
+        <span class="dot" style="background:#9C8B76"></span><span id="statusText">Menghubungkan…</span>
+      </span>
+      <button id="btnProbe" class="btn btn-primary">
+        <svg class="ico-sm"><use href="#i-arrow-down"/></svg>
+        <span class="hidden sm:inline">Simulasi Penusukan</span>
+        <span class="mono" style="opacity:.75">0–40</span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main class="mx-auto max-w-[1400px] px-4 sm:px-6 py-6 space-y-5">
+
+  <!-- ===================== HERO ===================== -->
+  <section class="relative panel overflow-hidden hero-panel">
+    <div class="horizon-bar"></div>
+
+    <!-- Ilustrasi profil tanah (stratigrafi horizon) + penetrometer -->
+    <svg class="pointer-events-none absolute right-0 top-0 h-full w-[54%]" viewBox="0 0 460 210" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+      <!-- lapisan horizon O → A → B → C -->
+      <path d="M0 42 C 120 26, 250 60, 460 32 L460 80 L0 80 Z" fill="#4A3423" opacity=".10"/>
+      <path d="M0 80 C 130 64, 250 94, 460 70 L460 124 L0 124 Z" fill="#7C5533" opacity=".13"/>
+      <path d="M0 124 C 130 108, 250 138, 460 114 L460 170 L0 170 Z" fill="#B08050" opacity=".16"/>
+      <path d="M0 170 C 130 154, 250 184, 460 160 L460 210 L0 210 Z" fill="#DDC79C" opacity=".22"/>
+
+      <!-- skala kedalaman -->
+      <g stroke="#8A3C1C" stroke-width="1" stroke-opacity=".38">
+        <path d="M300 30 h20"/><path d="M300 74 h20"/><path d="M300 118 h20"/><path d="M300 152 h20"/>
+      </g>
+      <g font-family="'IBM Plex Mono',monospace" font-size="9.5" fill="#8A3C1C" opacity=".72">
+        <text x="326" y="33">0 cm</text>
+        <text x="326" y="77">15 cm</text>
+        <text x="326" y="121">30 cm</text>
+        <text x="326" y="155">45 cm</text>
+      </g>
+
+      <!-- penetrometer: batang + kerucut -->
+      <g class="probe-float">
+        <path d="M300 4 V 150" fill="none" stroke="#8A3C1C" stroke-width="1.4" stroke-dasharray="3 5" opacity=".6"/>
+        <path d="M292 150 h16 l-8 13 z" fill="#B4552A" opacity=".92"/>
+      </g>
+
+      <!-- akar tanaman -->
+      <g fill="none" stroke="#6E4B2F" stroke-width="1" opacity=".30" stroke-linecap="round">
+        <path d="M110 36 v40 M110 58 c11 7 17 18 19 33 M110 74 c-9 5 -14 15 -16 28"/>
+        <path d="M402 42 v34 M402 62 c9 7 14 17 15 30 M402 80 c-8 5 -12 14 -13 25"/>
+      </g>
+    </svg>
+
+    <div class="relative px-5 sm:px-7 py-6">
+      <div class="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-5">
+        <div class="max-w-2xl">
+          <p class="eyebrow mb-2.5">Smart Penetrometer &amp; Soil Compaction Predictor</p>
+          <h1 class="text-[26px] sm:text-[30px] font-bold tracking-[-.025em] leading-[1.15]" style="color:var(--text)">
+            SOIL-SENSE AI
+            <span class="block text-[15px] sm:text-[16px] font-medium tracking-[-.005em] mt-1.5" style="color:var(--muted)">
+              Smart Soil Compaction Monitoring
+            </span>
+          </h1>
+          <p class="mt-3 text-[12.5px] leading-relaxed max-w-xl" style="color:var(--muted)">
+            Sensor fusi (load cell, jarak, kelembapan kapasitif) pada ESP32 dengan klasifikasi
+            <span class="font-semibold" style="color:var(--text-2)">RandomForest</span> untuk memetakan pemadatan tanah secara spasial dan real-time.
+          </p>
+        </div>
+
+        <div class="flex flex-wrap gap-2 lg:justify-end">
+          <span class="chip"><svg class="ico-sm" style="color:var(--accent)"><use href="#i-beaker"/></svg>RandomForest · 1.000 sampel</span>
+          <span class="chip"><svg class="ico-sm" style="color:var(--accent)"><use href="#i-check"/></svg>Akurasi uji 93,5%</span>
+          <span class="chip"><svg class="ico-sm" style="color:var(--crit)"><use href="#i-gauge"/></svg>Ambang kritis 2,0 MPa</span>
+          <span class="chip"><svg class="ico-sm" style="color:var(--muted-2)"><use href="#i-layers"/></svg>3 kelas pemadatan</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== KPI ===================== -->
+  <section class="panel">
+    <div class="horizon-bar"></div>
+    <div class="kpi-grid">
+      <div class="kpi rise">
+        <div class="kpi-top">
+          <p class="eyebrow">Rata-rata Resistensi</p>
+          <span class="kpi-ico"><svg class="ico-sm"><use href="#i-wave"/></svg></span>
+        </div>
+        <p class="kpi-val mono"><span id="kpiResNum" class="skeleton">0,00</span><span class="kpi-unit">MPa</span></p>
+        <p class="kpi-note">Ambang kritis <span class="font-semibold" style="color:var(--crit)">2,0 MPa</span> — di atasnya akar terhambat</p>
+      </div>
+
+      <div class="kpi rise" style="animation-delay:.05s">
+        <div class="kpi-top">
+          <p class="eyebrow">Kedalaman Hardpan</p>
+          <span class="kpi-ico"><svg class="ico-sm"><use href="#i-layers"/></svg></span>
+        </div>
+        <p class="kpi-val mono"><span id="kpiHardpanNum" class="skeleton">0</span><span class="kpi-unit">cm</span></p>
+        <p class="kpi-note">Rata-rata titik yang terdeteksi kritis</p>
+      </div>
+
+      <div class="kpi rise" style="animation-delay:.1s">
+        <div class="kpi-top">
+          <p class="eyebrow">Indeks Kesehatan Tanah</p>
+          <span class="kpi-ico"><svg class="ico-sm"><use href="#i-pulse"/></svg></span>
+        </div>
+        <p class="kpi-val mono"><span id="kpiIndeksNum" class="skeleton">0</span><span class="kpi-unit">%</span></p>
+        <div class="meter"><i id="kpiIndeksBar" style="width:0%;background:var(--accent)"></i></div>
+      </div>
+
+      <div class="kpi rise" style="animation-delay:.15s">
+        <div class="kpi-top">
+          <p class="eyebrow">Status Lahan Dominan</p>
+          <span class="kpi-ico"><svg class="ico-sm"><use href="#i-target"/></svg></span>
+        </div>
+        <p style="margin:2px 0 0"><span id="kpiStatus" class="pill skeleton" style="border-color:var(--line);color:var(--muted)">Memuat…</span></p>
+        <p class="kpi-note" id="kpiTotal">Memuat riwayat…</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== CONSOLE + VERDICT ===================== -->
+  <section class="grid grid-cols-1 lg:grid-cols-5 gap-5">
+
+    <!-- Sensor console -->
+    <div class="panel lg:col-span-3">
+      <div class="panel-head">
+        <h2 class="panel-title"><svg class="ico" style="color:var(--accent)"><use href="#i-sliders"/></svg>Sensor Console</h2>
+        <button id="btnReset" class="btn btn-ghost" style="padding:6px 11px">Reset</button>
+      </div>
+      <div class="panel-body">
+        <div class="field">
+          <div class="field-head">
+            <label class="field-label" for="inKedalaman"><svg class="ico-sm" style="color:var(--muted-2)"><use href="#i-ruler"/></svg>Kedalaman Penetrasi</label>
+            <span class="field-val mono"><b id="valKedalaman">25</b> cm</span>
+          </div>
+          <input id="inKedalaman" type="range" min="0" max="45" step="1" value="25" aria-label="Kedalaman penetrasi" />
+        </div>
+
+        <div class="field">
+          <div class="field-head">
+            <label class="field-label" for="inKelembapan"><svg class="ico-sm" style="color:var(--muted-2)"><use href="#i-drop"/></svg>Kelembapan Tanah</label>
+            <span class="field-val mono"><b id="valKelembapan">28</b> %</span>
+          </div>
+          <input id="inKelembapan" type="range" min="10" max="45" step="1" value="28" aria-label="Kelembapan tanah" />
+        </div>
+
+        <div class="field">
+          <div class="field-head">
+            <label class="field-label" for="inResistensi"><svg class="ico-sm" style="color:var(--muted-2)"><use href="#i-gauge"/></svg>Resistensi Penetrasi</label>
+            <span class="field-val mono"><b id="valResistensi">1.8</b> MPa</span>
+          </div>
+          <input id="inResistensi" type="range" min="0.3" max="5" step="0.1" value="1.8" aria-label="Resistensi penetrasi" />
+        </div>
+
+        <div class="field" style="margin-bottom:15px">
+          <div class="field-head">
+            <label class="field-label" for="inJenis"><svg class="ico-sm" style="color:var(--muted-2)"><use href="#i-terrain"/></svg>Jenis Tanah</label>
+          </div>
+          <div class="selectwrap">
+            <select id="inJenis" aria-label="Jenis tanah">
+              <option value="Lempung">Lempung (Loam)</option>
+              <option value="Liat">Liat (Clay)</option>
+              <option value="Berpasir">Berpasir (Sandy)</option>
+            </select>
+            <svg class="ico-sm"><use href="#i-chev"/></svg>
+          </div>
+        </div>
+
+        <div class="notebox" style="margin-bottom:15px">
+          <svg class="ico-sm" style="color:var(--accent);margin-top:1px"><use href="#i-pin"/></svg>
+          <span id="chipKoordinat">Belum ada titik koordinat. Klik pada peta untuk menandai lokasi pengukuran (opsional).</span>
+        </div>
+
+        <button id="btnAnalisis" class="btn btn-ink btn-block" style="padding:11px 14px">
+          <svg class="ico-sm"><use href="#i-beaker"/></svg>Analisis dengan AI
+        </button>
+      </div>
+    </div>
+
+    <!-- Verdict -->
+    <div class="panel lg:col-span-2 flex flex-col">
+      <div class="panel-head">
+        <h2 class="panel-title"><svg class="ico" style="color:var(--accent)"><use href="#i-pulse"/></svg>Hasil Analisis</h2>
+        <span id="verdictKelas" class="eyebrow">—</span>
+      </div>
+      <div class="panel-body flex-1 flex flex-col">
+
+        <div id="verdictEmpty" class="verdict-empty">
+          <div>
+            <svg viewBox="0 0 64 64" style="width:74px;height:74px;margin:0 auto" fill="none" stroke="#D3C5B1" stroke-width="1.4" stroke-linecap="round">
+              <path d="M10 44c6-5 9.5-8.5 16.5-8.5S36.5 39 42.5 44" />
+              <path d="M32 8v24" /><path d="M25 32.5h14L32 45z" />
+              <path d="M8 51h48" /><path d="M14 57h36" />
+              <circle cx="48" cy="17" r="7" stroke-dasharray="3 3" />
+            </svg>
+            <p>Atur parameter pada <span class="font-semibold" style="color:var(--text-2)">Sensor Console</span>, lalu tekan <span class="font-semibold" style="color:var(--text-2)">Analisis dengan AI</span> — atau jalankan simulasi penusukan alat.</p>
+          </div>
+        </div>
+
+        <div id="verdictBody" class="flex-1 flex-col rise" style="display:none">
+          <div class="flex items-center justify-between gap-3 mb-4">
+            <span id="verdictPill" class="pill">—</span>
+            <span class="eyebrow mono" id="verdictDepth">—</span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3 mb-4">
+            <div class="stat-tile">
+              <p class="eyebrow">Kepercayaan</p>
+              <p class="v mono" style="color:var(--text)"><span id="verdictConf">0</span><span style="font-size:12px;color:var(--muted-2)">%</span></p>
+            </div>
+            <div class="stat-tile">
+              <p class="eyebrow">Penurunan Hasil</p>
+              <p class="v mono" style="color:var(--crit)"><span id="verdictYield">0</span><span style="font-size:12px;opacity:.6">%</span></p>
+            </div>
+          </div>
+
+          <p class="eyebrow" style="margin-bottom:9px">Probabilitas Kelas</p>
+          <div id="verdictProba" class="mb-4"></div>
+
+          <div id="verdictRecoBox" class="reco mt-auto">
+            <div class="flex items-center gap-2" style="color:#8A3C1C">
+              <svg class="ico-sm"><use href="#i-info"/></svg>
+              <span class="eyebrow" style="color:#8A3C1C">Rekomendasi Agronomi</span>
+            </div>
+            <p id="verdictReco">—</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== KONTEKS LAHAN (DATA TERBUKA) ===================== -->
+  <section class="panel">
+    <div class="panel-head">
+      <h2 class="panel-title"><svg class="ico" style="color:var(--accent)"><use href="#i-terrain"/></svg>Konteks Lahan — Data Terbuka</h2>
+      <span class="eyebrow" id="konteksMeta">Belum ada titik terpilih</span>
+    </div>
+    <div class="panel-body">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+        <div>
+          <div class="ctx-head">
+            <p class="eyebrow">Cuaca &amp; Iklim</p>
+            <span class="ctx-flag" id="flagCuaca">Open-Meteo</span>
+          </div>
+          <div id="ctxCuaca">
+            <p class="ctx-hint">Klik titik pada <span class="font-semibold" style="color:var(--text-2)">Peta Spasial Lahan</span> untuk mengambil cuaca aktual di lokasi ukur.</p>
+          </div>
+        </div>
+
+        <div>
+          <div class="ctx-head">
+            <p class="eyebrow">Profil Kelembapan Tanah</p>
+            <button id="btnPakaiKelembapan" class="btn btn-ghost" style="padding:5px 10px;display:none">Gunakan</button>
+          </div>
+          <div id="ctxKelembapan">
+            <p class="ctx-hint">Belum ada data. Pilih titik pada peta terlebih dahulu.</p>
+          </div>
+        </div>
+
+        <div>
+          <div class="ctx-head">
+            <p class="eyebrow">Tekstur Tanah</p>
+            <span class="ctx-flag" id="flagTekstur">SoilGrids</span>
+          </div>
+          <div id="ctxTekstur">
+            <p class="ctx-hint">Belum ada data. Pilih titik pada peta terlebih dahulu.</p>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== CHARTS ===================== -->
+  <section class="grid grid-cols-1 xl:grid-cols-2 gap-5">
+    <div class="panel">
+      <div class="panel-head">
+        <h2 class="panel-title"><svg class="ico" style="color:var(--crit)"><use href="#i-layers"/></svg>Profil Vertikal Pemadatan Tanah</h2>
+        <span class="eyebrow" id="profilMeta">Resistensi vs kedalaman</span>
+      </div>
+      <div class="panel-body">
+        <div class="telemetry" id="telemetry">
+          <div>
+            <div class="t-label">Kedalaman Terbaca</div>
+            <div class="t-val mono" id="telDepth">— cm</div>
+          </div>
+          <div>
+            <div class="t-label">Resistensi</div>
+            <div class="t-val mono" id="telRes">— MPa</div>
+          </div>
+          <div>
+            <div class="t-label">Status Lapisan</div>
+            <div class="t-val" id="telStatus" style="font-size:12.5px">Menunggu…</div>
+          </div>
+        </div>
+        <div class="chart-box"><canvas id="chartProfil" aria-label="Grafik profil vertikal pemadatan tanah"></canvas></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h2 class="panel-title"><svg class="ico" style="color:#4A7C8C"><use href="#i-drop"/></svg>Korelasi Kelembapan vs Resistensi</h2>
+        <span class="eyebrow">n = <span id="korelasiN" class="mono">0</span></span>
+      </div>
+      <div class="panel-body">
+        <div class="chart-box"><canvas id="chartKorelasi" aria-label="Grafik korelasi kelembapan dan resistensi"></canvas></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== MAP ===================== -->
+  <section class="panel">
+    <div class="panel-head">
+      <h2 class="panel-title"><svg class="ico" style="color:#4A7C8C"><use href="#i-pin"/></svg>Peta Spasial Lahan</h2>
+      <div class="flex items-center gap-3 flex-wrap">
+        <span class="eyebrow">Legenda</span>
+        <span class="chip" style="padding:3px 9px"><span class="dot" style="background:var(--ok)"></span>Gembur</span>
+        <span class="chip" style="padding:3px 9px"><span class="dot" style="background:var(--warn)"></span>Sedang</span>
+        <span class="chip" style="padding:3px 9px"><span class="dot" style="background:var(--crit)"></span>Kritis</span>
+      </div>
+    </div>
+    <div id="map"></div>
+  </section>
+
+  <!-- ===================== HISTORY ===================== -->
+  <section class="panel">
+    <div class="panel-head">
+      <div>
+        <h2 class="panel-title"><svg class="ico" style="color:var(--muted)"><use href="#i-table"/></svg>Riwayat Pengukuran</h2>
+        <p class="text-[11px] mt-1" style="color:var(--muted)">
+          <span id="totalRiwayat" class="mono">0</span> rekaman tersimpan di memori server
+        </p>
+      </div>
+      <div class="flex gap-2">
+        <button id="btnRefresh" class="btn btn-ghost">
+          <svg class="ico-sm"><use href="#i-refresh"/></svg>Muat Ulang
+        </button>
+        <button id="btnExport" class="btn btn-primary">
+          <svg class="ico-sm"><use href="#i-download"/></svg>Export CSV
+        </button>
+      </div>
+    </div>
+    <div class="tbl-scroll scroll-thin">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th>Waktu</th>
+            <th>Lokasi / Titik Ukur</th>
+            <th class="num">Kedalaman</th>
+            <th class="num">Kelembapan</th>
+            <th class="num">Resistensi</th>
+            <th>Jenis</th>
+            <th>Kelas Kompaksi</th>
+            <th class="num">Conf.</th>
+            <th class="num">Turun Hasil</th>
+          </tr>
+        </thead>
+        <tbody id="tabelRiwayat"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer class="pt-2 pb-8">
+    <div class="hair mb-5"></div>
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <div class="brand-mark" style="width:24px;height:24px;border-radius:6px">
+          <svg style="width:14px;height:14px"><use href="#i-mark"/></svg>
+        </div>
+        <div>
+          <p class="text-[11.5px] font-semibold" style="color:var(--text-2)">SOIL-SENSE AI · Tackle Soil Compaction, Boost Food Production</p>
+          <p class="text-[10.5px]" style="color:var(--muted-2)">Lomba Esai World Soil Day 2026</p>
+        </div>
+      </div>
+      <p class="text-[10.5px] max-w-md sm:text-right" style="color:var(--muted-2);line-height:1.6">
+        Dataset bersifat sintetis (dibangkitkan dari model fisika tanah) untuk keperluan demonstrasi.
+        Pengukuran lapangan sesungguhnya memerlukan kalibrasi perangkat.
+      </p>
+    </div>
+  </footer>
+</main>
+
+<div id="toast" role="status" aria-live="polite">
+  <div class="toast-inner">
+    <svg class="ico"><use href="#i-info" id="toastIcon"/></svg>
+    <span id="toastMsg">Pesan</span>
+  </div>
+</div>
+
+<script>
+/* ==========================================================================
+   SOIL-SENSE AI — Dashboard controller
+   ========================================================================== */
+const API_BASE = location.protocol === 'file:' ? 'http://localhost:8000' : '';
+const CLASS_COLOR = { 0:'#5B7A34', 1:'#C08A2E', 2:'#9E2B25' };
+const CLASS_LABEL = { 0:'Gembur (Optimal)', 1:'Kompaksi Sedang', 2:'Kompaksi Kritis (Hardpan)' };
+const AMBANG_KRITIS = 2.0;
+
+const $ = (id) => document.getElementById(id);
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+let chartProfil, chartKorelasi, map, markerLayer;
+let riwayatCache = [];
+let koordinatTerpilih = null;
+let pointerMap = null;
+
+/* ---------- Format ---------- */
+const num = (v, d = 1) => (v === null || v === undefined || isNaN(v)) ? '—' : Number(v).toFixed(d);
+const idNum = (v, d = 1) => num(v, d).replace('.', ',');
+
+/* ---------- Toast ---------- */
+let toastTimer;
+function toast(msg, icon = '#i-info') {
+  $('toastMsg').textContent = msg;
+  $('toastIcon').setAttribute('href', icon);
+  const t = $('toast');
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 3600);
+}
+
+/* ---------- Server status ---------- */
+function setServerStatus(ok) {
+  const el = $('statusServer');
+  el.querySelector('.dot').style.background = ok ? '#8FCB6B' : '#E2755C';
+  el.querySelector('.dot').style.boxShadow = ok ? '0 0 0 3px rgba(143,203,107,.18)' : '0 0 0 3px rgba(226,117,92,.18)';
+  $('statusText').textContent = ok ? 'Terhubung' : 'Offline';
+}
+
+/* ---------- API helper ---------- */
+async function api(path, options) {
+  const res = await fetch(API_BASE + path, options);
+  if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+  return res.json();
+}
+
+/* ---------- Count-up ---------- */
+function countUp(el, to, dec = 1, dur = 720) {
+  if (reduceMotion || !isFinite(to)) { el.textContent = idNum(to, dec); return; }
+  const from = 0, t0 = performance.now();
+  function step(t) {
+    const p = Math.min(1, (t - t0) / dur);
+    const e = 1 - Math.pow(1 - p, 3);
+    el.textContent = idNum(from + (to - from) * e, dec);
+    if (p < 1) requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+}
+
+/* ==========================================================================
+   CHART.JS — shared styling
+   ========================================================================== */
+const TOOLTIP = {
+  backgroundColor: '#1F1710',
+  titleColor: '#F3EADF',
+  bodyColor: '#D8CCBC',
+  borderColor: 'rgba(255,255,255,.10)',
+  borderWidth: 1,
+  padding: 10,
+  cornerRadius: 8,
+  caretSize: 5,
+  displayColors: false,
+  titleFont: { family: "'IBM Plex Mono', monospace", size: 11, weight: '600' },
+  bodyFont: { family: "'IBM Plex Mono', monospace", size: 11 }
+};
+
+const pluginGarisKritis = {
+  id: 'garisKritis',
+  afterDatasetsDraw(chart, _a, opts) {
+    if (!opts || opts.value === undefined) return;
+    const { ctx, chartArea, scales } = chart;
+    const x = scales.x.getPixelForValue(opts.value);
+    if (x < chartArea.left || x > chartArea.right) return;
+
+    ctx.save();
+    ctx.setLineDash([3, 4]);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(158,43,37,.75)';
+    ctx.beginPath();
+    ctx.moveTo(x, chartArea.top + 4);
+    ctx.lineTo(x, chartArea.bottom);
+    ctx.stroke();
+    ctx.restore();
+
+    const label = `${opts.value.toFixed(1)} MPa`;
+    ctx.font = "600 10px 'IBM Plex Mono', monospace";
+    const w = ctx.measureText(label).width + 12;
+    const bx = Math.min(x + 6, chartArea.right - w);
+    ctx.fillStyle = 'rgba(158,43,37,.10)';
+    ctx.strokeStyle = 'rgba(158,43,37,.35)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    if (typeof ctx.roundRect === 'function') ctx.roundRect(bx, chartArea.top + 4, w, 17, 4);
+    else ctx.rect(bx, chartArea.top + 4, w, 17);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#8A241E';
+    ctx.fillText(label, bx + 6, chartArea.top + 16);
+  }
+};
+
+function initCharts() {
+  Chart.defaults.font.family = "'Inter', system-ui, sans-serif";
+  Chart.defaults.font.size = 10;
+
+  chartProfil = new Chart($('chartProfil'), {
+    type: 'bar',
+    data: { labels: [], datasets: [{
+      label: 'Resistensi', data: [], backgroundColor: [], hoverBackgroundColor: [],
+      borderRadius: 3, borderSkipped: false, barThickness: 13
+    }]},
+    options: {
+      indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+      animation: reduceMotion ? false : { duration: 420, easing: 'easeOutQuart' },
+      layout: { padding: { right: 22, top: 4 } },
+      plugins: {
+        legend: { display: false },
+        tooltip: { ...TOOLTIP, callbacks: {
+          title: (i) => `Kedalaman ${i[0].label}`,
+          label: (c) => ` ${Number(c.parsed.x).toFixed(2)} MPa — ${c.dataset.status?.[c.dataIndex] || ''}`
+        }},
+        garisKritis: { value: AMBANG_KRITIS }
+      },
+      scales: {
+        x: {
+          beginAtZero: true, suggestedMax: 5,
+          title: { display: true, text: 'RESISTENSI PENETRASI (MPa)', color: '#AA9B87', font: { size: 9, weight: '700', family: "'Inter', sans-serif" } },
+          grid: { color: 'rgba(31,23,16,.055)', drawTicks: false },
+          border: { color: 'rgba(31,23,16,.10)' },
+          ticks: { color: '#AA9B87', font: { size: 9.5, family: "'IBM Plex Mono', monospace" }, padding: 6 }
+        },
+        y: {
+          reverse: true,
+          title: { display: true, text: 'KEDALAMAN (cm)', color: '#AA9B87', font: { size: 9, weight: '700', family: "'Inter', sans-serif" } },
+          grid: { display: false },
+          border: { color: 'rgba(31,23,16,.10)' },
+          ticks: { color: '#8B7A66', font: { size: 9.5, family: "'IBM Plex Mono', monospace" }, padding: 6 }
+        }
+      }
+    },
+    plugins: [pluginGarisKritis]
+  });
+
+  chartKorelasi = new Chart($('chartKorelasi'), {
+    type: 'scatter',
+    data: { datasets: [0,1,2].map(k => ({
+      label: CLASS_LABEL[k], data: [],
+      backgroundColor: CLASS_COLOR[k] + 'D9',
+      borderColor: '#fff', borderWidth: 1.2,
+      pointRadius: 5.5, pointHoverRadius: 8, pointHoverBorderWidth: 2
+    }))},
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      animation: reduceMotion ? false : { duration: 480 },
+      plugins: {
+        legend: {
+          position: 'bottom',
+          labels: { usePointStyle: true, pointStyle: 'circle', boxWidth: 6, boxHeight: 6, padding: 16, color: '#5D4C3B', font: { size: 10.5, weight: '500' } }
+        },
+        tooltip: { ...TOOLTIP, callbacks: {
+          title: (i) => CLASS_LABEL[i[0].datasetIndex],
+          label: (c) => ` ${Number(c.parsed.x).toFixed(1)}% air · ${Number(c.parsed.y).toFixed(2)} MPa`
+        }}
+      },
+      scales: {
+        x: {
+          min: 5, max: 50,
+          title: { display: true, text: 'KELEMBAPAN TANAH (%)', color: '#AA9B87', font: { size: 9, weight: '700', family: "'Inter', sans-serif" } },
+          grid: { color: 'rgba(31,23,16,.055)', drawTicks: false },
+          border: { color: 'rgba(31,23,16,.10)' },
+          ticks: { color: '#AA9B87', font: { size: 9.5, family: "'IBM Plex Mono', monospace" }, padding: 6, stepSize: 10 }
+        },
+        y: {
+          min: 0, max: 5.5,
+          title: { display: true, text: 'RESISTENSI PENETRASI (MPa)', color: '#AA9B87', font: { size: 9, weight: '700', family: "'Inter', sans-serif" } },
+          grid: { color: 'rgba(31,23,16,.055)', drawTicks: false },
+          border: { color: 'rgba(31,23,16,.10)' },
+          ticks: { color: '#AA9B87', font: { size: 9.5, family: "'IBM Plex Mono', monospace" }, padding: 6 }
+        }
+      }
+    }
+  });
+}
+
+/* ==========================================================================
+   MAP
+   ========================================================================== */
+function markerIcon(color, kelas) {
+  const pulse = Number(kelas) === 2 ? ' pulse' : '';
+  return L.divIcon({
+    className: 'mk-wrap',
+    html: `<span class="mk${pulse}" style="--c:${color}"><i></i></span>`,
+    iconSize: [20, 20], iconAnchor: [10, 10], popupAnchor: [0, -10]
+  });
+}
+
+function popupHTML(d) {
+  const color = CLASS_COLOR[d.kelas] || '#8B7A66';
+  return `
+    <div style="position:relative">
+      <div class="pop-tag" style="background:${color}"></div>
+      <div class="pop-head">
+        <div class="nome">${d.lokasi || 'Titik Ukur'}</div>
+        <div class="pop-status" style="color:${color}">
+          <span class="dot" style="background:${color}"></span>${d.label}
+        </div>
+      </div>
+      <div class="pop-body mono">
+        <div class="pop-row"><span>Kedalaman</span><span>${d.kedalaman_cm} cm</span></div>
+        <div class="pop-row"><span>Kelembapan</span><span>${d.kelembapan_persen} %</span></div>
+        <div class="pop-row"><span>Resistensi</span><span>${Number(d.resistensi_mpa).toFixed(2)} MPa</span></div>
+        <div class="pop-row"><span>Jenis tanah</span><span>${d.jenis_tanah}</span></div>
+        <div class="pop-row"><span>Kepercayaan</span><span>${Number(d.confidence).toFixed(1)} %</span></div>
+        <div class="pop-row"><span>Turun hasil</span><span style="color:${color}">${Number(d.penurunan_hasil_persen).toFixed(1)} %</span></div>
+      </div>
+    </div>`;
+}
+
+function initMap() {
+  map = L.map('map', { zoomControl: true, scrollWheelZoom: false, attributionControl: true })
+    .setView([-2.4, 118], 5);
+
+  // Basemap gratis tanpa API key — Esri "Light Gray Canvas" (terang, bersih, gaya instrumen).
+  const petaDasar = L.tileLayer(
+    'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+    { maxZoom: 16, attribution: 'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ' }
+  ).addTo(map);
+
+  // Lapisan label (batas wilayah & nama tempat) di atas basemap.
+  L.tileLayer(
+    'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+    { maxZoom: 16 }
+  ).addTo(map);
+
+  // Cadangan otomatis bila basemap utama gagal (mis. kebijakan penyedia berubah).
+  const petaCadangan = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, attribution: '&copy; OpenStreetMap contributors'
+  });
+  petaDasar.on('tileerror', () => {
+    if (map.hasLayer(petaDasar)) {
+      map.removeLayer(petaDasar);
+      petaCadangan.addTo(map);
+    }
+  });
+
+  markerLayer = L.layerGroup().addTo(map);
+  map.on('click', onMapClick);
+}
+
+function onMapClick(e) {
+  koordinatTerpilih = { lat: +e.latlng.lat.toFixed(5), lng: +e.latlng.lng.toFixed(5) };
+
+  if (pointerMap) map.removeLayer(pointerMap);
+  pointerMap = L.marker([koordinatTerpilih.lat, koordinatTerpilih.lng], {
+    icon: L.divIcon({
+      className: 'mk-wrap',
+      html: `<span class="mk mk-point" style="--c:#1F1710"><i></i></span>`,
+      iconSize: [20, 20], iconAnchor: [10, 10]
+    }),
+    zIndexOffset: 1000
+  }).addTo(map).bindPopup('<div style="padding:10px 13px;font-size:11.5px"><b>Titik ukur terpilih</b><br><span style="color:#8B7A66">Tekan "Analisis dengan AI" untuk memproses titik ini.</span></div>');
+
+  $('chipKoordinat').textContent = `Titik ukur terpilih: ${koordinatTerpilih.lat}, ${koordinatTerpilih.lng}`;
+  toast('Titik koordinat ditetapkan.', '#i-pin');
+  muatKonteksLahan(koordinatTerpilih.lat, koordinatTerpilih.lng);
+}
+
+function renderMap(data) {
+  markerLayer.clearLayers();
+  const titik = data.filter(d => d.lat != null && d.lng != null);
+  const bounds = [];
+  titik.forEach(d => {
+    const color = CLASS_COLOR[d.kelas] || '#8B7A66';
+    L.marker([d.lat, d.lng], { icon: markerIcon(color, d.kelas) })
+      .bindPopup(popupHTML(d), { maxWidth: 260 })
+      .addTo(markerLayer);
+    bounds.push([d.lat, d.lng]);
+  });
+  if (bounds.length && !window.__mapFitted) {
+    map.fitBounds(bounds, { padding: [34, 34], maxZoom: 6 });
+    window.__mapFitted = true;
+  }
+}
+
+/* ==========================================================================
+   RENDER — KPI / charts / table
+   ========================================================================== */
+function renderKPI(s) {
+  ['kpiResNum','kpiHardpanNum','kpiIndeksNum'].forEach(id => $(id).classList.remove('skeleton'));
+
+  countUp($('kpiResNum'), Number(s.rata_rata_resistensi_mpa), 2);
+  if (s.kedalaman_hardpan_cm == null) {
+    $('kpiHardpanNum').textContent = '—';
+  } else {
+    countUp($('kpiHardpanNum'), Number(s.kedalaman_hardpan_cm), 1);
+  }
+  countUp($('kpiIndeksNum'), Number(s.indeks_kesehatan), 1);
+  $('kpiIndeksBar').style.width = Math.max(0, Math.min(100, s.indeks_kesehatan)) + '%';
+  $('kpiIndeksBar').style.background = s.indeks_kesehatan >= 70 ? 'var(--ok)' : s.indeks_kesehatan >= 45 ? 'var(--warn)' : 'var(--crit)';
+
+  const st = $('kpiStatus');
+  st.classList.remove('skeleton');
+  const label = s.status_dominan || '—';
+  const c = dominantColor(label);
+  st.style.color = c;
+  st.style.borderColor = c + '55';
+  st.style.background = c + '12';
+  st.innerHTML = `<span class="dot" style="background:${c}"></span>${label}`;
+
+  $('kpiTotal').textContent = `${s.total_pengukuran} titik pengukuran terverifikasi`;
+}
+function dominantColor(label) {
+  const k = Object.entries(CLASS_LABEL).find(([, v]) => v === label)?.[0];
+  return k !== undefined ? CLASS_COLOR[k] : '#8B7A66';
+}
+
+function renderKorelasi(data) {
+  const sets = [[], [], []];
+  data.forEach(d => { if (sets[d.kelas]) sets[d.kelas].push({ x: d.kelembapan_persen, y: d.resistensi_mpa }); });
+  sets.forEach((s, i) => chartKorelasi.data.datasets[i].data = s);
+  $('korelasiN').textContent = data.length;
+  chartKorelasi.update();
+}
+
+function renderTabel(data) {
+  const tb = $('tabelRiwayat');
+  if (!data.length) {
+    tb.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:38px 12px;color:var(--muted-2)">Belum ada data pengukuran.</td></tr>`;
+    return;
+  }
+  const sumberLabel = { dummy: 'Data Awal', simulasi: 'Simulasi', manual: 'Manual', esp32: 'ESP32' };
+  tb.innerHTML = data.map(d => {
+    const color = CLASS_COLOR[d.kelas] || '#8B7A66';
+    const waktu = (d.timestamp || '').replace('T', ' ').slice(0, 19);
+    const lokasi = d.lokasi || (d.lat != null ? `${num(d.lat, 4)}, ${num(d.lng, 4)}` : '—');
+    const kritis = Number(d.resistensi_mpa) >= AMBANG_KRITIS;
+    return `<tr>
+      <td class="mono" style="color:var(--muted);font-size:11px">${waktu}</td>
+      <td><span class="cell-strong">${lokasi}</span><span class="cell-sub">${sumberLabel[d.sumber] || d.sumber || '—'}</span></td>
+      <td class="num mono">${num(d.kedalaman_cm, 0)}</td>
+      <td class="num mono">${num(d.kelembapan_persen, 1)}</td>
+      <td class="num mono ${kritis ? 'cell-strong' : ''}" style="${kritis ? 'color:var(--crit)' : ''}">${Number(d.resistensi_mpa).toFixed(2)}</td>
+      <td style="color:var(--muted)">${d.jenis_tanah}</td>
+      <td><span class="badge" style="color:${color};border-color:${color}44;background:${color}12"><span class="dot" style="background:${color}"></span>${d.label}</span></td>
+      <td class="num mono" style="color:var(--muted)">${Number(d.confidence).toFixed(1)}%</td>
+      <td class="num mono cell-strong">${Number(d.penurunan_hasil_persen).toFixed(1)}%</td>
+    </tr>`;
+  }).join('');
+}
+
+/* ==========================================================================
+   RENDER — Verdict
+   ========================================================================== */
+function renderVerdict(h) {
+  $('verdictEmpty').style.display = 'none';
+  const body = $('verdictBody');
+  body.style.display = 'flex';
+  body.classList.remove('rise'); void body.offsetWidth; body.classList.add('rise');
+
+  const nomor = Number(h.kelas);
+  const label = h.label || CLASS_LABEL[0];
+  const kIdx = !isNaN(nomor) ? nomor : Object.entries(CLASS_LABEL).find(([, v]) => v === h.kelas)?.[0];
+  const color = CLASS_COLOR[kIdx] ?? '#8B7A66';
+
+  const pill = $('verdictPill');
+  pill.innerHTML = `<span class="dot" style="background:${color}"></span>${label}`;
+  pill.style.color = color;
+  pill.style.borderColor = color + '55';
+  pill.style.background = color + '12';
+  $('verdictKelas').textContent = isNaN(nomor) ? 'Ringkasan profil' : `Kelas ${nomor} / 2`;
+  $('verdictDepth').textContent = h.kedalaman_cm != null ? `${h.kedalaman_cm} cm` : '';
+
+  countUp($('verdictConf'), Number(h.confidence), 1, 620);
+  countUp($('verdictYield'), Number(h.penurunan_hasil_persen), 1, 620);
+
+  const proba = h.probabilitas || {};
+  const keys = Object.keys(proba);
+  $('verdictProba').innerHTML = keys.length
+    ? keys.map(k => {
+        const kk = Object.entries(CLASS_LABEL).find(([, v]) => v === k)?.[0];
+        const c = kk !== undefined ? CLASS_COLOR[kk] : '#AA9B87';
+        const v = Number(proba[k]);
+        return `<div class="prob-row">
+          <div class="flex items-center justify-between mb-1.5">
+            <span style="font-size:11px;font-weight:500;color:var(--text-2)">${k}</span>
+            <span class="mono" style="font-size:11px;font-weight:600;color:var(--text)">${v.toFixed(1)}%</span>
+          </div>
+          <div class="prob-track"><i style="width:${v}%;background:${c}"></i></div>
+        </div>`;
+      }).join('')
+    : `<p style="font-size:11px;color:var(--muted-2);line-height:1.55">Ringkasan dari rata-rata seluruh titik profil 0–40 cm.</p>`;
+
+  $('verdictReco').textContent = h.rekomendasi || '—';
+}
+
+/* ==========================================================================
+   ACTIONS
+   ========================================================================== */
+async function refreshData() {
+  const [stats, hist] = await Promise.all([api('/api/stats'), api('/api/history?limit=200')]);
+  riwayatCache = hist.data;
+  renderKPI(stats);
+  renderTabel(hist.data);
+  renderMap(hist.data);
+  renderKorelasi(hist.data);
+  $('totalRiwayat').textContent = hist.total;
+}
+
+async function analisis() {
+  const btn = $('btnAnalisis');
+  const html = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = `<svg class="ico-sm spin"><use href="#i-refresh"/></svg>Menganalisis…`;
+  try {
+    const payload = {
+      kedalaman_cm: parseFloat($('inKedalaman').value),
+      kelembapan_persen: parseFloat($('inKelembapan').value),
+      resistensi_mpa: parseFloat($('inResistensi').value),
+      jenis_tanah: $('inJenis').value,
+      lat: koordinatTerpilih?.lat ?? null,
+      lng: koordinatTerpilih?.lng ?? null,
+      sumber: 'manual'
+    };
+    const h = await api('/api/predict', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+    });
+    renderVerdict({ ...h, kedalaman_cm: payload.kedalaman_cm });
+    toast(`Kelas ${h.kelas} — ${h.label} · kepercayaan ${idNum(h.confidence, 1)}%`, '#i-check');
+    await refreshData();
+  } catch (err) {
+    toast('Analisis gagal: ' + err.message, '#i-warn');
+  } finally {
+    btn.disabled = false; btn.innerHTML = html;
+  }
+}
+
+function setTelemetry(depth, res, status, live) {
+  $('telemetry').classList.toggle('live', !!live);
+  $('telDepth').textContent = depth === null ? '— cm' : `${idNum(depth, 1)} cm`;
+  $('telRes').textContent = res === null ? '— MPa' : `${idNum(res, 2)} MPa`;
+  $('telStatus').textContent = status || 'Menunggu…';
+  $('telStatus').style.color = status ? (status.color || 'var(--text-2)') : 'var(--muted-2)';
+}
+
+async function jalankanProbe() {
+  const btn = $('btnProbe');
+  const html = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = `<svg class="ico-sm spin"><use href="#i-refresh"/></svg><span class="hidden sm:inline">Menusuk…</span>`;
+  $('profilMeta').textContent = 'Pengukuran berjalan…';
+
+  try {
+    const res = await api('/api/simulate-probe', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kelembapan_persen: parseFloat($('inKelembapan').value),
+        jenis_tanah: $('inJenis').value,
+        intensitas_pemadatan: 1.4,
+        lat: koordinatTerpilih?.lat ?? null,
+        lng: koordinatTerpilih?.lng ?? null
+      })
+    });
+
+    chartProfil.data.labels = [];
+    chartProfil.data.datasets[0].data = [];
+    chartProfil.data.datasets[0].backgroundColor = [];
+    chartProfil.data.datasets[0].status = [];
+
+    const profil = res.profil;
+    await new Promise(resolve => {
+      let i = 0;
+      const tick = () => {
+        const p = profil[i];
+        chartProfil.data.labels.push(`${p.kedalaman_cm}`);
+        chartProfil.data.datasets[0].data.push(p.resistensi_mpa);
+        chartProfil.data.datasets[0].backgroundColor.push(CLASS_COLOR[p.kelas]);
+        chartProfil.data.datasets[0].status.push(p.label);
+        chartProfil.update();
+        setTelemetry(p.kedalaman_cm, p.resistensi_mpa, p.label, true);
+        i++;
+        if (i < profil.length) setTimeout(tick, reduceMotion ? 0 : 190);
+        else resolve();
+      };
+      tick();
+    });
+
+    setTelemetry(res.kedalaman_hardpan_cm, res.resistensi_puncak_mpa,
+      { color: CLASS_COLOR[Object.entries(CLASS_LABEL).find(([, v]) => v === res.status_dominan)?.[0]] || '#8B7A66' },
+      false);
+    $('profilMeta').textContent = `Puncak ${idNum(res.resistensi_puncak_mpa, 2)} MPa @ ${res.kedalaman_hardpan_cm} cm`;
+
+    const n = profil.length;
+    renderVerdict({
+      kelas: res.status_dominan,
+      label: res.status_dominan,
+      confidence: profil.reduce((s, p) => s + p.confidence, 0) / n,
+      penurunan_hasil_persen: profil.reduce((s, p) => s + p.penurunan_hasil_persen, 0) / n,
+      rekomendasi: res.rekomendasi,
+      probabilitas: {}
+    });
+    $('verdictDepth').textContent = `0–40 cm · ${res.jenis_tanah}`;
+
+    toast(`Penusukan selesai · hardpan ≈ ${res.kedalaman_hardpan_cm} cm · ${idNum(res.resistensi_puncak_mpa, 2)} MPa`, '#i-check');
+    await refreshData();
+  } catch (err) {
+    toast('Simulasi gagal: ' + err.message, '#i-warn');
+    $('profilMeta').textContent = 'Gagal';
+  } finally {
+    btn.disabled = false; btn.innerHTML = html;
+  }
+}
+
+function exportCSV() {
+  if (!riwayatCache.length) { toast('Tidak ada data untuk diekspor.', '#i-warn'); return; }
+  const header = ['timestamp','lokasi','lat','lng','kedalaman_cm','kelembapan_persen','resistensi_mpa','jenis_tanah','kelas','label','confidence','penurunan_hasil_persen','sumber'];
+  const esc = (v) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g,'""')}"` : s; };
+  const csv = [header.join(','), ...riwayatCache.map(d => header.map(h => esc(d[h])).join(','))].join('\n');
+  const url = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `soil_sense_riwayat_${new Date().toISOString().slice(0,10)}.csv`;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  toast(`${riwayatCache.length} rekaman diekspor ke CSV.`, '#i-download');
+}
+
+/* ==========================================================================
+   KONTEKS LAHAN — data terbuka (Open-Meteo + ISRIC SoilGrids)
+   ========================================================================== */
+const WARNA_TEKSTUR = { liat: '#A0522D', debu: '#C9A96A', pasir: '#E0CD97' };
+
+function ctxSkeleton() {
+  return `<div class="skeleton" style="height:13px;margin-bottom:10px"></div>
+          <div class="skeleton" style="height:13px;margin-bottom:10px;width:84%"></div>
+          <div class="skeleton" style="height:13px;width:62%"></div>`;
+}
+
+async function muatKonteksLahan(lat, lng) {
+  $('konteksMeta').textContent = 'Memuat data terbuka…';
+  $('ctxCuaca').innerHTML = ctxSkeleton();
+  $('ctxKelembapan').innerHTML = ctxSkeleton();
+  $('ctxTekstur').innerHTML = ctxSkeleton();
+  try {
+    const d = await api(`/api/soil-context?lat=${lat}&lng=${lng}`);
+    renderCuaca(d.cuaca);
+    renderKelembapanTanah(d.cuaca);
+    renderTeksturTanah(d.tekstur);
+    $('konteksMeta').innerHTML = `<span class="mono">${num(lat, 4)}, ${num(lng, 4)}</span>`;
+  } catch (err) {
+    $('konteksMeta').textContent = 'Gagal memuat';
+    const pesan = `<p class="ctx-hint">Gagal mengambil data terbuka (${err.message}). Periksa koneksi internet server.</p>`;
+    $('ctxCuaca').innerHTML = pesan;
+    $('ctxKelembapan').innerHTML = pesan;
+    $('ctxTekstur').innerHTML = pesan;
+  }
+}
+
+function renderCuaca(c) {
+  const box = $('ctxCuaca');
+  const flag = $('flagCuaca');
+  if (!c || !c.tersedia) {
+    flag.textContent = 'offline';
+    flag.style.color = 'var(--crit)';
+    box.innerHTML = `<p class="ctx-hint">${(c && c.pesan) || 'Data cuaca tidak tersedia.'}</p>`;
+    return;
+  }
+  flag.textContent = c.sumber;
+  flag.style.color = 'var(--accent-ink)';
+  const baris = [
+    ['Kondisi', c.kondisi],
+    ['Suhu udara', `${idNum(c.suhu_udara_c, 1)} °C`],
+    ['Kelembapan udara', `${idNum(c.kelembapan_udara_persen, 0)} %`],
+    ['Presipitasi', `${idNum(c.presipitasi_mm, 1)} mm`],
+    ['Suhu tanah (0 cm)', `${idNum(c.suhu_tanah_c, 1)} °C`],
+    ['Elevasi', `${idNum(c.elevasi_m, 0)} m dpl`]
+  ];
+  box.innerHTML = baris.map(([k, v]) =>
+    `<div class="ctx-row"><span class="k">${k}</span><span class="v mono">${v}</span></div>`
+  ).join('') + `<p class="ctx-hint" style="margin-top:10px">Diperbarui ${(c.waktu || '').replace('T', ' ')} ${c.zona_waktu ? `(${c.zona_waktu})` : ''}.</p>`;
+}
+
+function renderKelembapanTanah(c) {
+  const box = $('ctxKelembapan');
+  const btn = $('btnPakaiKelembapan');
+  const lapisan = (c && c.tersedia && c.lapisan_kelembapan) || [];
+  if (!lapisan.length) {
+    btn.style.display = 'none';
+    box.innerHTML = `<p class="ctx-hint">Data kelembapan tanah tidak tersedia untuk titik ini.</p>`;
+    return;
+  }
+  const warna = (v) => (v >= 30 ? '#4A7C8C' : v >= 18 ? 'var(--warn)' : 'var(--crit)');
+  box.innerHTML = lapisan.map(l => `
+    <div class="sm-row">
+      <div class="sm-top"><span class="k">${l.label}</span><span class="v mono">${idNum(l.kelembapan_persen, 1)} %</span></div>
+      <div class="sm-track"><i style="width:${Math.max(0, Math.min(100, l.kelembapan_persen))}%;background:${warna(l.kelembapan_persen)}"></i></div>
+    </div>`).join('')
+    + `<p class="ctx-hint" style="margin-top:12px">Rerata profil <span class="mono font-semibold" style="color:var(--text-2)">${idNum(c.kelembapan_tanah_rerata_persen, 1)} %</span> — bisa langsung dipakai sebagai input sensor kelembapan.</p>`;
+  btn.style.display = '';
+  btn.dataset.nilai = c.kelembapan_tanah_rerata_persen;
+}
+
+function renderTeksturTanah(t) {
+  const box = $('ctxTekstur');
+  const flag = $('flagTekstur');
+  if (!t || !t.tersedia) {
+    flag.textContent = 'tidak tersedia';
+    flag.style.color = 'var(--warn)';
+    box.innerHTML = `<p class="ctx-hint">${(t && t.pesan) || 'Data tekstur tanah tidak tersedia.'}</p>`;
+    return;
+  }
+  flag.textContent = t.sumber;
+  flag.style.color = 'var(--accent-ink)';
+
+  const atas = (t.lapisan || [])[0] || {};
+  const liat = Number(atas.clay ?? 0), debu = Number(atas.silt ?? 0), pasir = Number(atas.sand ?? 0);
+  const total = liat + debu + pasir || 1;
+  const porsen = (v) => (v / total) * 100;
+
+  const baris = [];
+  if (atas.bdod != null) baris.push(['Bulk density', `${idNum(atas.bdod, 2)} g/cm³`]);
+  if (atas.soc != null) baris.push(['Karbon organik', `${idNum(atas.soc, 1)} dg/kg`]);
+  if (atas.phh2o != null) baris.push(['pH (H₂O)', idNum(atas.phh2o, 1)]);
+  if (t.jenis_tanah_estimasi) baris.push(['Estimasi jenis tanah', t.jenis_tanah_estimasi]);
+
+  const dipilih = $('inJenis').value;
+  const catatan = !t.jenis_tanah_estimasi ? '' : (dipilih === t.jenis_tanah_estimasi
+    ? `<p class="ctx-hint" style="margin-top:10px">Sesuai dengan pilihan Anda di Sensor Console (${dipilih}).</p>`
+    : `<p class="ctx-hint" style="margin-top:10px">Berbeda dengan pilihan Anda (${dipilih}). Pertimbangkan menyesuaikan jenis tanah di Sensor Console.</p>`);
+
+  box.innerHTML = `
+    <div class="tex-bar">
+      <span style="width:${porsen(liat)}%;background:${WARNA_TEKSTUR.liat}"></span>
+      <span style="width:${porsen(debu)}%;background:${WARNA_TEKSTUR.debu}"></span>
+      <span style="width:${porsen(pasir)}%;background:${WARNA_TEKSTUR.pasir}"></span>
+    </div>
+    <div class="tex-legend">
+      <div><span class="dot" style="background:${WARNA_TEKSTUR.liat}"></span>Liat ${idNum(liat, 0)}%</div>
+      <div><span class="dot" style="background:${WARNA_TEKSTUR.debu}"></span>Debu ${idNum(debu, 0)}%</div>
+      <div><span class="dot" style="background:${WARNA_TEKSTUR.pasir}"></span>Pasir ${idNum(pasir, 0)}%</div>
+    </div>
+    ${baris.map(([k, v]) => `<div class="ctx-row"><span class="k">${k}</span><span class="v mono">${v}</span></div>`).join('')}
+    ${catatan}
+    <p class="ctx-hint" style="margin-top:10px">Fraksi lapisan atas (${atas.label || '0-5cm'}).</p>`;
+}
+
+function resetKonteksLahan() {
+  $('konteksMeta').textContent = 'Belum ada titik terpilih';
+  $('flagCuaca').textContent = 'Open-Meteo';
+  $('flagCuaca').style.color = '';
+  $('flagTekstur').textContent = 'SoilGrids';
+  $('flagTekstur').style.color = '';
+  $('btnPakaiKelembapan').style.display = 'none';
+  $('ctxCuaca').innerHTML = `<p class="ctx-hint">Klik titik pada <span class="font-semibold" style="color:var(--text-2)">Peta Spasial Lahan</span> untuk mengambil cuaca aktual di lokasi ukur.</p>`;
+  $('ctxKelembapan').innerHTML = `<p class="ctx-hint">Belum ada data. Pilih titik pada peta terlebih dahulu.</p>`;
+  $('ctxTekstur').innerHTML = `<p class="ctx-hint">Belum ada data. Pilih titik pada peta terlebih dahulu.</p>`;
+}
+
+/* ---------- Sliders ---------- */
+function syncSlider(el) {
+  const min = +el.min, max = +el.max;
+  el.style.setProperty('--fill', ((el.value - min) / (max - min) * 100) + '%');
+}
+function bindSliders() {
+  const mapPair = [['inKedalaman','valKedalaman',0], ['inKelembapan','valKelembapan',0], ['inResistensi','valResistensi',1]];
+  mapPair.forEach(([inp, out, dec]) => {
+    const el = $(inp);
+    syncSlider(el);
+    el.addEventListener('input', () => {
+      $(out).textContent = dec ? Number(el.value).toFixed(dec) : el.value;
+      syncSlider(el);
+    });
+  });
+
+  $('btnPakaiKelembapan').addEventListener('click', () => {
+    const btn = $('btnPakaiKelembapan');
+    const nilai = Math.round(Number(btn.dataset.nilai));
+    if (!Number.isFinite(nilai)) return;
+    const el = $('inKelembapan');
+    el.value = Math.max(+el.min, Math.min(+el.max, nilai));
+    $('valKelembapan').textContent = el.value;
+    syncSlider(el);
+    toast(`Kelembapan tanah diisi dari data terbuka: ${el.value} %.`, '#i-drop');
+  });
+
+  $('btnReset').addEventListener('click', () => {
+    [['inKedalaman',25],['inKelembapan',28],['inResistensi',1.8]].forEach(([id, v]) => {
+      const el = $(id); el.value = v; syncSlider(el);
+    });
+    $('valKedalaman').textContent = '25';
+    $('valKelembapan').textContent = '28';
+    $('valResistensi').textContent = '1.8';
+    $('inJenis').value = 'Lempung';
+    koordinatTerpilih = null;
+    if (pointerMap) { map.removeLayer(pointerMap); pointerMap = null; }
+    $('chipKoordinat').textContent = 'Belum ada titik koordinat. Klik pada peta untuk menandai lokasi pengukuran (opsional).';
+    resetKonteksLahan();
+    toast('Parameter direset ke nilai awal.', '#i-refresh');
+  });
+}
+
+/* ---------- Bootstrap ---------- */
+async function init() {
+  initCharts();
+  initMap();
+  bindSliders();
+  setTelemetry(null, null, null, false);
+
+  $('btnAnalisis').addEventListener('click', analisis);
+  $('btnProbe').addEventListener('click', jalankanProbe);
+  $('btnRefresh').addEventListener('click', async () => { await refreshData(); toast('Data riwayat diperbarui.', '#i-refresh'); });
+  $('btnExport').addEventListener('click', exportCSV);
+
+  try {
+    await api('/api/health');
+    setServerStatus(true);
+    await refreshData();
+    await jalankanProbe();
+  } catch (err) {
+    setServerStatus(false);
+    $('kpiTotal').textContent = 'Server tidak terjangkau';
+    ['kpiResNum','kpiHardpanNum','kpiIndeksNum'].forEach(id => { $(id).classList.remove('skeleton'); $(id).textContent = '—'; });
+    $('kpiStatus').classList.remove('skeleton');
+    $('kpiStatus').textContent = 'Offline';
+    toast('Backend tidak terjangkau. Jalankan: uvicorn main:app --reload', '#i-warn');
+    console.error(err);
+  }
+}
+
+document.addEventListener('DOMContentLoaded', init);
+</script>
+</body>
+</html>
